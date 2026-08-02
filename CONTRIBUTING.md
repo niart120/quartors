@@ -6,7 +6,7 @@
 - uv 0.11.21 以上
 - CPython 3.13 または 3.14
 
-repository root で lock 済み環境を作成します。
+リポジトリ直下でロック済み環境を作成します。
 
 ```powershell
 uv sync --locked --dev
@@ -19,7 +19,7 @@ uv run maturin develop --locked
 2. 対応する `spec/wip/unit_*` に対象範囲、対象外、TDD Test List、検証を記録する。
 3. 失敗するテストまたは再現手順を確認し、最小範囲で実装する。
 4. green 後の構造変更を振る舞い変更と分ける。
-5. 対応する品質ゲートを実行し、work unit に結果を記録する。
+5. 対応する品質ゲートを実行し、作業仕様に結果を記録する。
 
 仕様と実装が異なる場合は、既存実装を暗黙の正解にせず、優先順位に従って仕様または実装を先に修正します。
 
@@ -34,7 +34,7 @@ cargo test --workspace --all-targets --all-features --locked
 cargo build --workspace --all-features --locked
 ```
 
-Python と native package:
+Python とネイティブパッケージ:
 
 ```powershell
 uv lock --check
@@ -46,7 +46,7 @@ uv run python -m pytest tests/python
 uv run maturin build --locked
 ```
 
-変更していない層の高コストなゲートは省略できます。省略したコマンドと理由を work unit と PR 本文へ記録してください。Python 公開 API、PyO3、wheel に触れた変更では Python/native package のゲートを省略できません。
+変更していない層の高コストなゲートは省略できます。省略したコマンドと理由を作業仕様と PR 本文へ記録してください。Python 公開 API、PyO3、wheel に触れた変更では Python とネイティブパッケージのゲートを省略できません。
 
 ## ベンチマークと fuzzing
 
@@ -56,4 +56,4 @@ uv run maturin build --locked
 
 ## Pull Request
 
-PR 本文には変更理由、関連する work unit、論理変更単位、実行したコマンドと結果、未実行理由、残る制約を記載します。無関係な整形や名称変更を機能変更へ混ぜないでください。
+PR 本文には変更理由、関連する作業仕様、論理変更単位、実行したコマンドと結果、未実行理由、残る制約を記載します。無関係な整形や名称変更を機能変更へ混ぜないでください。

@@ -17,7 +17,7 @@ M0 で提供する Python API は `quartors.__version__` だけです。ゲー�
 
 ## 開発環境
 
-Rust stable と [uv](https://docs.astral.sh/uv/) を使用します。Python 3.13 の lock 済み開発環境を作成し、native extension を install する手順は次のとおりです。
+Rust stable と [uv](https://docs.astral.sh/uv/) を使用します。Python 3.13 のロック済み開発環境を作成し、ネイティブ拡張を導入する手順は次のとおりです。
 
 ```powershell
 uv sync --locked --dev
@@ -26,4 +26,3 @@ uv run python -c "import quartors; print(quartors.__version__)"
 ```
 
 品質ゲートと変更手順は [CONTRIBUTING.md](CONTRIBUTING.md) に記載しています。
-

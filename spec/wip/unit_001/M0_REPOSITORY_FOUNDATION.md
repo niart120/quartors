@@ -120,12 +120,13 @@
 | wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
 | `codex execpolicy check` | passed | Cargo fmt/Clippy と Ruff lint が allow、`maturin publish` が unmatched であることを確認 |
 | CI YAML inspection | passed | PyYAML で4 jobs と `3 OS x Python 3.13/3.14` matrix を取得 |
-| GitHub action ref inspection | passed | `actions/checkout` v7.0.1、`setup-uv` v9.0.0、`dtolnay/rust-toolchain` stable の current commit を GitHub API で確認 |
+| GitHub action ref/runtime inspection | passed | `actions/checkout` v7.0.1 と `setup-uv` v9.0.0 は固定 commit の `action.yml` で Node 24、`dtolnay/rust-toolchain` は composite action であることを GitHub API で確認。Node 20 action は不使用 |
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | workspace の宣言 MSRV で全6 crate を確認 |
 | `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
 | `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
 | GitHub Actions remote run | not run | GitHub remote が未設定のローカル初期化段階のため |
-| README / CONTRIBUTING relative link inspection | passed | 11 relative links の参照先が全て存在 |
+| README / CONTRIBUTING relative link inspection | passed | README、CONTRIBUTING、bench/fuzz README の相対リンク参照先が全て存在 |
+| placeholder search | passed | README、CONTRIBUTING、bench/fuzz README、unit_001 に `TODO`、`TBD`、`xxx`、`XXX` はない |
 | `cargo bench` | not run | M0 は配置だけを固定し、測定対象となる core API は M1 で実装するため |
 | fuzz smoke | not run | M0 は配置だけを固定し、safe API と state decode target は M1 で実装するため |
 | skill validator | not run | 追加・更新 skill ごとに実行する |
