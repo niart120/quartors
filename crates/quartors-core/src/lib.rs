@@ -66,6 +66,45 @@ pub enum Outcome {
     P1Win = 2,
 }
 
+/// One of the eight symmetries of a square board.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[repr(u8)]
+pub enum BoardSymmetry {
+    /// Leave coordinates unchanged.
+    Identity = 0,
+    /// Rotate 90 degrees clockwise.
+    Rotate90 = 1,
+    /// Rotate 180 degrees.
+    Rotate180 = 2,
+    /// Rotate 270 degrees clockwise.
+    Rotate270 = 3,
+    /// Reflect across the horizontal axis.
+    FlipHorizontal = 4,
+    /// Reflect across the vertical axis.
+    FlipVertical = 5,
+    /// Reflect across the main diagonal.
+    FlipMainDiagonal = 6,
+    /// Reflect across the anti-diagonal.
+    FlipAntiDiagonal = 7,
+}
+
+impl BoardSymmetry {
+    /// Return the inverse symmetry.
+    #[must_use]
+    pub const fn inverse(self) -> Self {
+        match self {
+            Self::Identity => Self::Identity,
+            Self::Rotate90 => Self::Rotate270,
+            Self::Rotate180 => Self::Rotate180,
+            Self::Rotate270 => Self::Rotate90,
+            Self::FlipHorizontal => Self::FlipHorizontal,
+            Self::FlipVertical => Self::FlipVertical,
+            Self::FlipMainDiagonal => Self::FlipMainDiagonal,
+            Self::FlipAntiDiagonal => Self::FlipAntiDiagonal,
+        }
+    }
+}
+
 impl Outcome {
     /// Return this outcome's zero-sum value for `player`.
     #[must_use]
@@ -143,6 +182,35 @@ macro_rules! bounded_id {
 bounded_id!(Piece, "piece");
 bounded_id!(Position, "position");
 bounded_id!(Action, "action");
+
+impl Position {
+    /// Transform this position using a board symmetry.
+    #[must_use]
+    pub const fn transform(self, symmetry: BoardSymmetry) -> Self {
+        let row = self.id() / BOARD_SIZE as u8;
+        let column = self.id() % BOARD_SIZE as u8;
+        let (new_row, new_column) = match symmetry {
+            BoardSymmetry::Identity => (row, column),
+            BoardSymmetry::Rotate90 => (column, 3 - row),
+            BoardSymmetry::Rotate180 => (3 - row, 3 - column),
+            BoardSymmetry::Rotate270 => (3 - column, row),
+            BoardSymmetry::FlipHorizontal => (3 - row, column),
+            BoardSymmetry::FlipVertical => (row, 3 - column),
+            BoardSymmetry::FlipMainDiagonal => (column, row),
+            BoardSymmetry::FlipAntiDiagonal => (3 - column, 3 - row),
+        };
+        Self(new_row * BOARD_SIZE as u8 + new_column)
+    }
+}
+
+/// Transform an action according to its phase and a board symmetry.
+#[must_use]
+pub const fn transform_action(action: Action, phase: Phase, symmetry: BoardSymmetry) -> Action {
+    match phase {
+        Phase::Select => action,
+        Phase::Place => Action(Position(action.id()).transform(symmetry).id()),
+    }
+}
 
 /// A compact set of legal action IDs.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -399,6 +467,18 @@ impl State {
             });
         }
         Ok(self.apply_unchecked(action))
+    }
+
+    /// Return a state with its board transformed by `symmetry`.
+    #[must_use]
+    pub fn transform(&self, symmetry: BoardSymmetry) -> Self {
+        let mut transformed = *self;
+        transformed.board = [EMPTY; ACTION_SIZE];
+        for (position, piece) in self.board.iter().copied().enumerate() {
+            let mapped = Position(position as u8).transform(symmetry);
+            transformed.board[usize::from(mapped.id())] = piece;
+        }
+        transformed
     }
 
     /// Apply an action whose legality has already been checked.
