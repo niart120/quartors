@@ -10,6 +10,18 @@ pub const BOARD_SIZE: usize = 4;
 pub const MAX_PLIES: u8 = 32;
 /// Sentinel used for an empty board cell or absent selected piece internally.
 const EMPTY: u8 = u8::MAX;
+const WINNING_LINES: [[usize; 4]; 10] = [
+    [0, 1, 2, 3],
+    [4, 5, 6, 7],
+    [8, 9, 10, 11],
+    [12, 13, 14, 15],
+    [0, 4, 8, 12],
+    [1, 5, 9, 13],
+    [2, 6, 10, 14],
+    [3, 7, 11, 15],
+    [0, 5, 10, 15],
+    [3, 6, 9, 12],
+];
 
 /// One of the two players.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -333,6 +345,15 @@ impl State {
         self.outcome
     }
 
+    /// Return zero-sum values in `[P0, P1]` order.
+    #[must_use]
+    pub const fn returns(&self) -> [f32; 2] {
+        match self.outcome {
+            Some(outcome) => [outcome.value_for(Player::P0), outcome.value_for(Player::P1)],
+            None => [0.0, 0.0],
+        }
+    }
+
     /// Return whether this state is terminal.
     #[must_use]
     pub const fn is_terminal(&self) -> bool {
@@ -394,11 +415,37 @@ impl State {
             Phase::Place => {
                 next.board[usize::from(action.id())] = self.selected_piece;
                 next.selected_piece = EMPTY;
-                next.phase = Phase::Select;
+                if has_winning_line(&next.board) {
+                    next.outcome = Some(match self.actor {
+                        Player::P0 => Outcome::P0Win,
+                        Player::P1 => Outcome::P1Win,
+                    });
+                } else if next.ply == MAX_PLIES {
+                    next.outcome = Some(Outcome::Draw);
+                } else {
+                    next.phase = Phase::Select;
+                }
             }
         }
         next
     }
+}
+
+fn has_winning_line(board: &[u8; ACTION_SIZE]) -> bool {
+    WINNING_LINES.iter().any(|line| {
+        let pieces = line.map(|position| board[position]);
+        if pieces.contains(&EMPTY) {
+            return false;
+        }
+        let all_one = pieces
+            .into_iter()
+            .fold(0b1111, |common, piece| common & piece);
+        let all_zero = pieces
+            .into_iter()
+            .fold(0b1111, |common, piece| common & !piece)
+            & 0b1111;
+        all_one | all_zero != 0
+    })
 }
 
 #[cfg(test)]

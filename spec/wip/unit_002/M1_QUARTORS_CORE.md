@@ -75,7 +75,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 |---|---|---|---|---|
 | refactor-skipped | 範囲制約型と初期状態が固定 ID、指定 first selector、16個の SELECT 合法手を公開する | new | unit | red は未実装 import の compile failure。green は3 tests。`LegalActions` は `u16` bit iterator、`State` は固定長値型で責務重複がないため追加 refactor なし |
 | refactor-skipped | SELECT/PLACE の合法適用が actor、phase、selected piece、remaining mask、board、ply を規則どおり遷移し、不正手を具体的に拒否する | new | unit | red は未実装 API の compile failure。green は公開3 testsとchecked/unchecked一致の内部test。phase別処理が小さく独立しており追加refactorなし |
-| todo | 全10列・4属性の0/1で勝利し、非勝利列を除外し、満杯非勝利を draw、終局後を合法手0にする | new | unit | 最大32 ply と outcome value を含む |
+| refactor-skipped | 全10列・4属性の0/1で勝利し、非勝利列を除外し、満杯非勝利を draw、終局後を合法手0にする | new | unit | red は`returns`未実装のcompile failure。green は10列 x 4属性 x 2値、非勝利、draw、視点値の4 tests。勝利判定は1 pure helperで重複がなく追加refactorなし |
 | todo | 8盤面対称変換が状態と PLACE action を同じ規則で写し、逆変換で復元し、SELECT action は変えない | new | unit | observation/action mask の対応も確認する |
 | todo | observation v1、action mask、board、render、24 byte state encoding v1 が規定の値と版契約を満たす | new | unit | terminal observation と壊れた decode の error を含む |
 | todo | 任意の合法行動列が不変条件と32 action上限を保ち、任意 byte/action 入力が panic せず、core benchmark を実行できる | new | integration | proptest、cargo-fuzz smoke、Criterion、allocation検査を含む |
@@ -114,6 +114,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `cargo clippy -p quartors-core --all-targets -- -D warnings` | passed | 最初のTDD itemでwarningなし |
 | `cargo test -p quartors-core --test state_transitions` | passed | actor/phase/board/mask遷移と不正駒・位置拒否の3 tests |
 | `cargo test -p quartors-core --lib` | passed | checked/unchecked遷移一致の1 test |
+| `cargo test -p quartors-core --test terminal_outcomes` | passed | 10勝利列、属性0/1、非勝利、draw、32 ply、終局拒否、outcome視点の4 tests |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
 | `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |
