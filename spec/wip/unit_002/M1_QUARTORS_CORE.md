@@ -73,7 +73,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | 範囲制約型と初期状態が固定 ID、指定 first selector、16個の SELECT 合法手を公開する | new | unit | constants、enum、newtype、LegalActions iterator、State traitsを含む |
+| refactor-skipped | 範囲制約型と初期状態が固定 ID、指定 first selector、16個の SELECT 合法手を公開する | new | unit | red は未実装 import の compile failure。green は3 tests。`LegalActions` は `u16` bit iterator、`State` は固定長値型で責務重複がないため追加 refactor なし |
 | todo | SELECT/PLACE の合法適用が actor、phase、selected piece、remaining mask、board、ply を規則どおり遷移し、不正手を具体的に拒否する | new | unit | safe `apply` と検証済み内部経路の一致を含む |
 | todo | 全10列・4属性の0/1で勝利し、非勝利列を除外し、満杯非勝利を draw、終局後を合法手0にする | new | unit | 最大32 ply と outcome value を含む |
 | todo | 8盤面対称変換が状態と PLACE action を同じ規則で写し、逆変換で復元し、SELECT action は変えない | new | unit | observation/action mask の対応も確認する |
@@ -110,6 +110,8 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | command | result | notes |
 |---|---|---|
 | `cargo fmt --all -- --check` | not run | implementation後に実行 |
+| `cargo test -p quartors-core --test state_basics` | passed | 範囲制約、State traits、first selector、初期盤面、16合法手の3 tests |
+| `cargo clippy -p quartors-core --all-targets -- -D warnings` | passed | 最初のTDD itemでwarningなし |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
 | `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |
