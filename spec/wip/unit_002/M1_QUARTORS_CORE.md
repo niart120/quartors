@@ -79,7 +79,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | refactor-skipped | 8盤面対称変換が状態と PLACE action を同じ規則で写し、逆変換で復元し、SELECT action は変えない | new | unit | red は変換API未実装のcompile failure。green は全16位置、状態往復、合法手写像の3 tests。座標変換を`Position`へ集約済みで追加refactorなし |
 | refactor-skipped | observation v1、action mask、board、render、24 byte state encoding v1 が規定の値と版契約を満たす | new | unit | red は符号化API未実装のcompile failure。green はchannel、対称写像、24 byte往復・破損拒否、terminal、renderの6 tests。符号化責務は専用関数/APIへ分離済みで追加refactorなし |
 | refactor-skipped | 任意の合法行動列が不変条件と32 action上限を保ち、任意 byte/action 入力が panic せず、core benchmark を実行できる | new | integration | red は`proptest`未導入のcompile failure。green は1000 property cases、State 32 byte以下、4 benchmark、2 fuzz targets。固定長実装で重複がなく追加refactorなし。Windows fuzz実行はsanitizer DLL不足のためUbuntu CI smokeを追加 |
-| todo | Python top-level `State` と enum/定数/例外が Rust と同じ ID・遷移を公開し、1ゲームを終局まで進められる | new | integration | PyO3、NumPy、stub、所有権、Maturin developを含む |
+| refactor-skipped | Python top-level `State` と enum/定数/例外が Rust と同じ ID・遷移を公開し、1ゲームを終局まで進められる | new | integration | red はtop-level `State`欠落のcollection error。green は定数/IntEnum、不変State、例外、32 ply drawの4 tests。private native値とpublic enum変換の責務が分離済みで追加refactorなし |
 | todo | Python の observation、action mask、対称変換、batch encode が shape/dtype/contiguous/terminal error 契約を満たし wheel でも動く | new | package | wheel install相当 smokeと依存境界監査を含む |
 
 ## 7. 設計メモ
@@ -121,6 +121,10 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `cargo bench -p quartors-core --bench core --locked -- --warm-up-time 0.1 --measurement-time 0.2 --sample-size 10` | passed | Windows release基準: legal 3.93 ns、validated apply 6.43 ns、winning placement 7.38 ns、observation 21.57 ns。絶対値はgateにしない |
 | `cargo +nightly fuzz run state_decode -- -max_total_time=5` | environment blocked | target build成功後、WindowsでLLVM sanitizer DLL不足の`STATUS_DLL_NOT_FOUND`。`--sanitizer none`もMSVC coverage symbol未解決。Ubuntu CIに各10000 runsを追加 |
 | `cargo +nightly fuzz run state_decode/safe_actions -- -runs=10000` (Ubuntu CI) | not run | remote CIで検証予定 |
+| `uv run maturin develop --locked` | passed | CPython 3.13へM1 native Stateと例外をeditable install。初回の依存確認だけ外部networkを使用 |
+| `uv run python -m pytest -p no:cacheprovider tests/python/test_core_state.py` | passed | public定数/enum、Rust同一ID、immutability、例外、終局までの4 tests |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | M1 State公開層とstubを含む10 files、no findings |
+| `cargo clippy -p quartors-python --all-targets --locked -- -D warnings` | passed | PyO3 0.29 deprecation対応を含めwarningなし |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
 | `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |
