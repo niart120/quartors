@@ -110,17 +110,16 @@
 | `cargo fmt --all -- --check` | passed | 初回は末尾空行を検出して red、`cargo fmt --all` 後に成功 |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | 全6 crate、warning なし |
 | `uv lock --check` | passed | CPython 3.13.5、27 packages を lock どおり解決 |
-| `uv run ruff format --check .` | passed | `spec` と `.agents` を対象外にし、Python source/test 6 files を確認 |
+| `uv run ruff format --check .` | passed | `spec` と `.agents` を対象外にし、Python source/test 9 files を確認 |
 | `uv run ruff check .` | passed | no findings |
 | `uv run ty check --no-progress` | passed | no findings |
 | `uv sync --locked --dev` | passed | CPython 3.14.6 の `.venv` へ mixed project と lock 済み dev dependencies を install |
 | `uv run python -c "import quartors; print(quartors.__version__)"` | passed | `0.1.0` を出力 |
 | `uv run pytest tests/python` | passed | 1 passed |
-| `uv run maturin build --locked` | passed | CPython 3.14 Windows wheel を生成 |
+| `uv run maturin build --locked` | passed | CPython 3.13 Windows wheel を生成 |
 | wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
 | `codex execpolicy check` | passed | Cargo fmt/Clippy と Ruff lint が allow、`maturin publish` が unmatched であることを確認 |
 | CI YAML inspection | passed | PyYAML で4 jobs と `3 OS x Python 3.13/3.14` matrix を取得 |
-| GitHub action ref/runtime inspection | passed | `actions/checkout` v7.0.1 と `setup-uv` v9.0.0 は固定 commit の `action.yml` で Node 24、`dtolnay/rust-toolchain` は composite action であることを GitHub API で確認。Node 20 action は不使用 |
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | workspace の宣言 MSRV で全6 crate を確認 |
 | `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
 | `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
@@ -131,6 +130,7 @@
 | fuzz smoke | not run | M0 は配置だけを固定し、safe API と state decode target は M1 で実装するため |
 | skill validator | passed | repository-local 17 skills を `quick_validate.py` で検査し、17/17 valid |
 | skill/config residue search | passed | `.agents`、`.codex`、CI、package/docs から `swbt`、`bumble`、`demi`、`ponkan` など他 project 固有語と生成時の仮テキストを除去 |
+| M0 exit criteria self-review | passed | roadmap の6出口条件、対象範囲、依存境界、package、文書、実行済み gate を照合し、未解決 finding なし |
 
 ## 10. 先送り事項
 
