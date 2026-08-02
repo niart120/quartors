@@ -34,7 +34,9 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "numpy>=2.1.3",
+]
 
 [project.urls]
 Documentation = "https://github.com/niart120/quartors#readme"

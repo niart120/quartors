@@ -1,16 +1,22 @@
 //! Private PyO3 extension backing the public `quartors` Python package.
 
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods};
 use pyo3::{
     create_exception,
     exceptions::{PyException, PyValueError},
     prelude::*,
     types::{PyAny, PyBool},
 };
-use quartors_core::{Action, IllegalAction, Outcome, Player, State};
+use quartors_core::{
+    ACTION_SIZE, Action, BoardSymmetry, IllegalAction, OBSERVATION_SIZE, Outcome, Phase, Player,
+    State, encode_observation_v1, transform_action,
+};
 
 create_exception!(quartors_python, QuartorsError, PyException);
 create_exception!(quartors_python, IllegalActionError, QuartorsError);
 create_exception!(quartors_python, TerminalStateError, QuartorsError);
+
+type PyEncodedBatch<'py> = (Bound<'py, PyArray4<f32>>, Bound<'py, PyArray2<bool>>);
 
 #[pyclass(
     name = "_State",
@@ -114,12 +120,30 @@ impl PyState {
             .collect()
     }
 
+    fn action_mask<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
+        self.inner.action_mask().to_vec().into_pyarray(py)
+    }
+
     fn apply(&self, action: &Bound<'_, PyAny>) -> PyResult<Self> {
         let action = extract_action(action)?;
         self.inner
             .apply(action)
             .map(|inner| Self { inner })
             .map_err(illegal_action_error)
+    }
+
+    fn observation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let observation = self
+            .inner
+            .observation_v1()
+            .map_err(|error| TerminalStateError::new_err(error.to_string()))?;
+        observation.to_vec().into_pyarray(py).reshape([10, 4, 4])
+    }
+
+    fn transform(&self, symmetry: u8) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.transform(extract_symmetry(symmetry)?),
+        })
     }
 
     fn render(&self) -> String {
@@ -147,11 +171,69 @@ fn illegal_action_error(error: IllegalAction) -> PyErr {
     IllegalActionError::new_err(error.to_string())
 }
 
+fn extract_phase(value: u8) -> PyResult<Phase> {
+    match value {
+        0 => Ok(Phase::Select),
+        1 => Ok(Phase::Place),
+        _ => Err(PyValueError::new_err(format!(
+            "phase must be Phase.SELECT (0) or Phase.PLACE (1), got {value}"
+        ))),
+    }
+}
+
+fn extract_symmetry(value: u8) -> PyResult<BoardSymmetry> {
+    match value {
+        0 => Ok(BoardSymmetry::Identity),
+        1 => Ok(BoardSymmetry::Rotate90),
+        2 => Ok(BoardSymmetry::Rotate180),
+        3 => Ok(BoardSymmetry::Rotate270),
+        4 => Ok(BoardSymmetry::FlipHorizontal),
+        5 => Ok(BoardSymmetry::FlipVertical),
+        6 => Ok(BoardSymmetry::FlipMainDiagonal),
+        7 => Ok(BoardSymmetry::FlipAntiDiagonal),
+        _ => Err(PyValueError::new_err(format!(
+            "board symmetry must be in 0..8, got {value}"
+        ))),
+    }
+}
+
+#[pyfunction(name = "transform_action")]
+fn py_transform_action(action: &Bound<'_, PyAny>, phase: u8, symmetry: u8) -> PyResult<u8> {
+    Ok(transform_action(
+        extract_action(action)?,
+        extract_phase(phase)?,
+        extract_symmetry(symmetry)?,
+    )
+    .id())
+}
+
+#[pyfunction]
+fn encode_states<'py>(
+    py: Python<'py>,
+    states: Vec<PyRef<'_, PyState>>,
+) -> PyResult<PyEncodedBatch<'py>> {
+    let mut observations = Vec::with_capacity(states.len() * OBSERVATION_SIZE);
+    let mut masks = Vec::with_capacity(states.len() * ACTION_SIZE);
+    for state in &states {
+        let mut observation = [0.0; OBSERVATION_SIZE];
+        encode_observation_v1(&state.inner, &mut observation)
+            .map_err(|error| TerminalStateError::new_err(error.to_string()))?;
+        observations.extend_from_slice(&observation);
+        masks.extend_from_slice(&state.inner.action_mask());
+    }
+    let count = states.len();
+    let observations = observations.into_pyarray(py).reshape([count, 10, 4, 4])?;
+    let masks = masks.into_pyarray(py).reshape([count, ACTION_SIZE])?;
+    Ok((observations, masks))
+}
+
 /// Initialize the private `quartors._native` module.
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<PyState>()?;
+    module.add_function(wrap_pyfunction!(py_transform_action, module)?)?;
+    module.add_function(wrap_pyfunction!(encode_states, module)?)?;
     module.add("QuartorsError", module.py().get_type::<QuartorsError>())?;
     module.add(
         "IllegalActionError",

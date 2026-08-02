@@ -80,7 +80,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | refactor-skipped | observation v1、action mask、board、render、24 byte state encoding v1 が規定の値と版契約を満たす | new | unit | red は符号化API未実装のcompile failure。green はchannel、対称写像、24 byte往復・破損拒否、terminal、renderの6 tests。符号化責務は専用関数/APIへ分離済みで追加refactorなし |
 | refactor-skipped | 任意の合法行動列が不変条件と32 action上限を保ち、任意 byte/action 入力が panic せず、core benchmark を実行できる | new | integration | red は`proptest`未導入のcompile failure。green は1000 property cases、State 32 byte以下、4 benchmark、2 fuzz targets。固定長実装で重複がなく追加refactorなし。Windows fuzz実行はsanitizer DLL不足のためUbuntu CI smokeを追加 |
 | refactor-skipped | Python top-level `State` と enum/定数/例外が Rust と同じ ID・遷移を公開し、1ゲームを終局まで進められる | new | integration | red はtop-level `State`欠落のcollection error。green は定数/IntEnum、不変State、例外、32 ply drawの4 tests。private native値とpublic enum変換の責務が分離済みで追加refactorなし |
-| todo | Python の observation、action mask、対称変換、batch encode が shape/dtype/contiguous/terminal error 契約を満たし wheel でも動く | new | package | wheel install相当 smokeと依存境界監査を含む |
+| refactor-done | Python の observation、action mask、対称変換、batch encode が shape/dtype/contiguous/terminal error 契約を満たし wheel でも動く | new | package | red はNumPy runtime依存欠落のcollection error。green は配列所有権、shape/dtype/C連続、対称変換、batch/terminalの4 testsと隔離wheel smoke。PyO3 batch戻り型をaliasへ分離して同じtestsを再確認 |
 
 ## 7. 設計メモ
 
@@ -125,6 +125,11 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `uv run python -m pytest -p no:cacheprovider tests/python/test_core_state.py` | passed | public定数/enum、Rust同一ID、immutability、例外、終局までの4 tests |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | M1 State公開層とstubを含む10 files、no findings |
 | `cargo clippy -p quartors-python --all-targets --locked -- -D warnings` | passed | PyO3 0.29 deprecation対応を含めwarningなし |
+| `uv sync --locked --dev` | passed | NumPy 2.5.1を含むlock済み28 packagesを同期 |
+| `uv run python -m pytest -p no:cacheprovider tests/python` | passed | State 4、NumPy/対称/batch 4、package 1の計9 tests |
+| `uv run maturin build --locked` | passed | `quartors-0.1.0-cp313-cp313-win_amd64.whl`を生成 |
+| `uv run --isolated --with <built-wheel> python -c <public API smoke>` | passed | top-level State、apply_many、board、observation shape、bool action mask、versionをprivate moduleなしで確認 |
+| `cargo tree -p quartors-core --edges normal --locked` | passed | 出力は`quartors-core`だけでPyO3/NumPy/search/data依存なし |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
 | `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |

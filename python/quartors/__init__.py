@@ -14,7 +14,10 @@ from ._native import (
 from ._native import __version__ as __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
+
+    import numpy as np
+    import numpy.typing as npt
 
 ACTION_SIZE: Final = 16
 BOARD_SIZE: Final = 4
@@ -178,6 +181,18 @@ class State:
             state = state.apply(action)
         return state
 
+    def action_mask(self) -> npt.NDArray[np.bool_]:
+        """Return an independent C-contiguous legal-action mask."""
+        return self.__value.action_mask()
+
+    def observation(self) -> npt.NDArray[np.float32]:
+        """Return an independent C-contiguous observation version 1."""
+        return self.__value.observation()
+
+    def transform(self, symmetry: BoardSymmetry) -> Self:
+        """Return this state transformed by a board symmetry."""
+        return self._from_native(self.__value.transform(int(symmetry)))
+
     def render(self) -> str:
         """Return a human-readable board and turn context."""
         return self.__value.render()
@@ -185,6 +200,18 @@ class State:
     @property
     def _native_value(self) -> _native._State:
         return self.__value
+
+
+def transform_action(action: int, phase: Phase, symmetry: BoardSymmetry) -> int:
+    """Transform a PLACE position; SELECT piece IDs remain unchanged."""
+    return _native.transform_action(action, int(phase), int(symmetry))
+
+
+def encode_states(
+    states: Sequence[State],
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.bool_]]:
+    """Encode non-terminal states into one observation and action-mask batch."""
+    return _native.encode_states([state._native_value for state in states])
 
 
 __all__ = [
@@ -204,4 +231,6 @@ __all__ = [
     "State",
     "TerminalStateError",
     "__version__",
+    "encode_states",
+    "transform_action",
 ]
