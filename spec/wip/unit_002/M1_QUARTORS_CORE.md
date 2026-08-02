@@ -109,47 +109,36 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | implementation後に実行 |
-| `cargo test -p quartors-core --test state_basics` | passed | 範囲制約、State traits、first selector、初期盤面、16合法手の3 tests |
-| `cargo clippy -p quartors-core --all-targets -- -D warnings` | passed | 最初のTDD itemでwarningなし |
-| `cargo test -p quartors-core --test state_transitions` | passed | actor/phase/board/mask遷移と不正駒・位置拒否の3 tests |
-| `cargo test -p quartors-core --lib` | passed | checked/unchecked遷移一致の1 test |
-| `cargo test -p quartors-core --test terminal_outcomes` | passed | 10勝利列、属性0/1、非勝利、draw、32 ply、終局拒否、outcome視点の4 tests |
-| `cargo test -p quartors-core --test symmetry` | passed | 8変換 x 16位置、逆変換、SELECT/PLACE actionと合法手写像の3 tests |
-| `cargo test -p quartors-core --test encoding` | passed | observation/action mask、対称写像、state v1、terminal error、renderの6 tests |
-| `cargo test -p quartors-core --all-targets --locked` | passed | unit/integration/property計19 testsとbenchmark harnessを実行。propertyは既定256 cases x 2 |
-| `cargo bench -p quartors-core --bench core --locked -- --warm-up-time 0.1 --measurement-time 0.2 --sample-size 10` | passed | Windows release基準: legal 3.93 ns、validated apply 6.43 ns、winning placement 7.38 ns、observation 21.57 ns。絶対値はgateにしない |
-| `cargo test -p quartors-core --release criterion_baseline_for_apply_unchecked -- --ignored --nocapture` | passed | crate-private `apply_unchecked`を公開せず直接測定し、Windows release基準4.87 ns |
-| `cargo +nightly fuzz run state_decode -- -max_total_time=5` | environment blocked | target build成功後、WindowsでLLVM sanitizer DLL不足の`STATUS_DLL_NOT_FOUND`。`--sanitizer none`もMSVC coverage symbol未解決。Ubuntu CIに各10000 runsを追加 |
-| `cargo +nightly fuzz run state_decode/safe_actions -- -runs=10000` (Ubuntu CI) | not run | remote CIで検証予定 |
-| `uv run maturin develop --locked` | passed | CPython 3.13へM1 native Stateと例外をeditable install。初回の依存確認だけ外部networkを使用 |
-| `uv run python -m pytest -p no:cacheprovider tests/python/test_core_state.py` | passed | public定数/enum、Rust同一ID、immutability、例外、終局までの4 tests |
-| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | M1 State公開層とstubを含む10 files、no findings |
-| `cargo clippy -p quartors-python --all-targets --locked -- -D warnings` | passed | PyO3 0.29 deprecation対応を含めwarningなし |
-| `uv sync --locked --dev` | passed | NumPy 2.5.1を含むlock済み28 packagesを同期 |
-| `uv run python -m pytest -p no:cacheprovider tests/python` | passed | State 4、NumPy/対称/batch 4、package 1の計9 tests |
-| `uv run maturin build --locked` | passed | `quartors-0.1.0-cp313-cp313-win_amd64.whl`を生成 |
-| `uv run --isolated --with <built-wheel> python -c <public API smoke>` | passed | top-level State、apply_many、board、observation shape、bool action mask、versionをprivate moduleなしで確認 |
+| `cargo fmt --all -- --check` | passed | workspace全体に差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | core、benchmark、PyO3/NumPy bindingを含めwarningなし |
+| `PROPTEST_CASES=1000 cargo test --workspace --all-targets --all-features --locked` | passed | core unit/integration 19件、property 2項目を各1000 cases、benchmark harness、他5 crateを確認。明示実行benchmark 1件だけignore |
+| `cargo test --doc --workspace --locked` | passed | coreを含む5中核crate。cdylibはdoc test対象外のwarningのみ |
+| `cargo build --workspace --all-features --locked` | passed | 6 workspace crateのdev build成功 |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | 宣言MSRVでNumPy、property、benchmarkを含む全target成功 |
 | `cargo tree -p quartors-core --edges normal --locked` | passed | 出力は`quartors-core`だけでPyO3/NumPy/search/data依存なし |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
-| `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |
-| `cargo build --workspace --all-features --locked` | not run | workspace境界を確認 |
-| `cargo tree -p quartors-core --locked` | not run | Python/search/data依存がないことを確認 |
-| core fuzz smoke | not run | 2 targetを実行 |
-| core Criterion benchmark | not run | baselineを保存し実行可能性を確認 |
-| `uv run maturin develop --locked` | not run | PyO3変更後に実行 |
-| `uv run pytest tests/python` | not run | Python公開契約を確認 |
-| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python静的gate |
-| `uv run maturin build --locked` | not run | wheel生成と内容確認 |
+| source inspection of `legal_actions` / `apply_unchecked` | passed | `u16`、固定配列、値copy、bit走査だけで構成し、heap確保APIを呼ばない。`State` 32 byte上限はconst assertionとtestで固定 |
+| `cargo bench -p quartors-core --bench core --locked -- --warm-up-time 0.1 --measurement-time 0.2 --sample-size 10` | passed | Windows release基準: legal 3.93 ns、validated apply 6.43 ns、winning placement 7.38 ns、observation 21.57 ns。絶対値はgateにしない |
+| `cargo test -p quartors-core --release criterion_baseline_for_apply_unchecked -- --ignored --nocapture` | passed | crate-private methodを公開せず直接測定し、Windows release基準4.87 ns |
+| `cargo +nightly fuzz build state_decode` / `safe_actions` | passed | cargo-fuzz 0.13.2、nightly、Windows MSVCで2 targetのrelease build成功 |
+| `cargo +nightly fuzz run state_decode -- -max_total_time=5` | environment blocked | WindowsにLLVM sanitizer DLLがなく`STATUS_DLL_NOT_FOUND`。`--sanitizer none`もMSVC coverage symbol未解決。target固有crashではない |
+| Ubuntu CI `cargo +nightly fuzz run state_decode/safe_actions -- -runs=10000` | not run | CI jobとYAML構文は追加・検査済み。remote実行前のためM1 fuzz出口条件は未証明 |
+| `uv lock --check` / `uv sync --locked --dev` | passed | NumPy 2.5.1を含むlock済み28 packages |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python実装、stub、testの11 files、no findings |
+| `uv run maturin develop --locked` | passed | CPython 3.13へ最終native bindingをeditable install |
+| `uv run python -m pytest -p no:cacheprovider tests/python` | passed | State 4、NumPy/対称/batch 4、package 1の計9 tests |
+| `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
+| `uv run --isolated --python 3.14 maturin build --release --locked` | passed | CPython 3.14 release wheel生成 |
+| CPython 3.13/3.14 isolated wheel smoke | passed | top-level State、apply_many、board ID、observation shape、bool mask、versionをprivate moduleなしで確認 |
+| wheel member inspection | passed | `__init__.py`、native extension、`_native.pyi`、`py.typed`、METADATAを確認 |
+| CI YAML inspection | passed | 既存4 jobsとUbuntu `rust-fuzz` job、計5 jobsをPyYAMLで読出し |
 
-## 10. 先送り事項
+## 10. 未完了事項
 
-- none
+- Ubuntu CI の `state_decode` と `safe_actions` を各10000 runs実行し、crashなしを確認する。ローカルWindowsではtarget buildまで成功したが、sanitizer runtime不足により実行結果を代替できない。
 
 ## 11. チェックリスト
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を更新した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / release / public API に触れる場合の gate を記録した
