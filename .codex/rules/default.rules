@@ -172,7 +172,7 @@ prefix_rule(
     pattern = ["gh", "repo", "view"],
     justification = "Inspect GitHub repository metadata without changing remote state.",
     match = ["gh repo view --json nameWithOwner,visibility,url,defaultBranchRef"],
-    not_match = ["gh repo delete niart120/swbt-rs"],
+    not_match = ["gh repo delete niart120/quartors"],
 )
 
 prefix_rule(

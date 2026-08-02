@@ -1,46 +1,35 @@
 ---
 name: tdd-test-list
-description: "この Rust repo の仕様、use case、public API、Cargo package behavior から振る舞いベースの TDD Test List を作成または更新する skill。ユーザがテストリスト、TDD item、red/green/refactor の候補を依頼したとき、または spec/wip の TDD Test List を扱うときに使う。"
+description: "この Rust/Python 混成 repo の仕様、use case、Rust/Python 公開 API、PyO3、Cargo/Python package behavior から振る舞いベースの TDD Test List を作成・更新する skill。ユーザがテストリスト、TDD item、red/green/refactor 候補を求めるときに使う。"
 ---
 
 # TDD Test List
 
-実装前に、観測可能な振る舞いを小さい test item に分ける。
+実装前に、外部から観測できる入力、状態、結果を小さい test item に分ける。
 
-## Input
+## Inputs
 
 - `AGENTS.md`
 - 関連する `spec/initial/*.md`
-- 対象の `spec/wip/unit_XXX/FEATURE_NAME.md`
-- 既存 test と実装状態
+- 対象 work unit
+- 既存 Rust/Python test と実装
 
 ## Rules
 
-- item は外部から観測できる入力、状態、期待結果で書く。
-- 実装順、file list、内部 helper 名だけを item にしない。
-- public API、CLI、package metadata、error behavior は観測面を明示する。
-- docs layer の item は、Markdown link、参照先、frontmatter、構文、schema、生成物、実行可能な製品契約を対象にする。自然言語の固定文字列、見出し、説明順、禁止語、状態語を item にしない。
-- 新しく見つけた振る舞いは、今の red/green に混ぜず list へ追加する。
+- 実装ファイル名や内部 helper だけを item にしない。
+- Rust API、Python API、PyO3 変換、package metadata、error、配列契約は観測面を明示する。
+- crate unit、Rust integration、Python binding、wheel/consumer のうち最小で十分な layer を選ぶ。
+- docs item は relative link、frontmatter、構文、schema、生成物、doctest、実行可能な API 契約に限る。
+- prose の固定文字列、見出し順、checkbox、状態語を green 条件にしない。
+- 別の振る舞いを見つけたら現在の cycle に混ぜず list へ追加する。
 
-## Item Table
+## Status
 
-```markdown
-| status | item | type | layer | notes |
-|---|---|---|---|---|
-| todo |  | new / regression / edge / characterization | unit / integration / package / docs |  |
-```
-
-status:
-
-- `todo`
-- `red`
-- `green`
-- `refactor-done`
-- `refactor-skipped`
-- `deferred`
+`todo`、`red`、`green`、`refactor-done`、`refactor-skipped`、`deferred` を使う。
 
 ## Priority
 
-1. 仕様の prerequisite を優先する。
-2. unit test で固定できる振る舞いを先に扱う。
-3. Cargo metadata、CI、release behavior は `cargo build`、`cargo package`、smoke を含めて別 item にする。
+1. rules と architecture の prerequisite。
+2. safe API と unit test で固定できる振る舞い。
+3. PyO3/Python 公開境界と package smoke。
+4. Cargo/Python metadata、CI、release behavior。

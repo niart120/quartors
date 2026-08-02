@@ -1,0 +1,4 @@
+interface:
+  display_name: "Docs Quality Review"
+  short_description: "Review quartors documentation against its source of truth"
+  default_prompt: "Use $docs-quality-review to review repository documentation against its source of truth."

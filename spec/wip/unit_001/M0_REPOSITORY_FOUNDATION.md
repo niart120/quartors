@@ -74,7 +74,7 @@
 | refactor-skipped | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | red は Rust source の末尾空行と Ruff 0.16 が仕様書の code block を整形対象にしたこと。source/test に対象を限定して全 gate を green。追加の構造変更はない |
 | refactor-skipped | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | red は workflow 不在。green では4 jobs と3 OS x 2 Python matrix の YAML 構文、現行 Actions ref、ローカル同等 command、Rust 1.87 MSRV を確認。remote run は repository 未公開のため未実行 |
 | refactor-skipped | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | red は CONTRIBUTING と配置の不在。green では README/CONTRIBUTING の relative links、4仕様、license、開発 commands、配置方針を確認。M1 前に実装可能な benchmark/fuzz harness はないため構造変更なし |
-| todo | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | agentic SDD、docs、Python/Rust boundary、PyPI release |
+| refactor-skipped | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | Agentic SDD、文書品質、Rust/PyO3/Python 公開境界、PyPI 配布の4 skill を追加し、既存5 skill を混成構成へ更新。9 skill の validator と他 project 固有語の残存確認が成功。追加の構造変更はない |
 
 ## 7. 設計メモ
 
@@ -120,7 +120,6 @@
 | wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
 | `codex execpolicy check` | passed | Cargo fmt/Clippy と Ruff lint が allow、`maturin publish` が unmatched であることを確認 |
 | CI YAML inspection | passed | PyYAML で4 jobs と `3 OS x Python 3.13/3.14` matrix を取得 |
-| GitHub action ref/runtime inspection | passed | `actions/checkout` v7.0.1 と `setup-uv` v9.0.0 は固定 commit の `action.yml` で Node 24、`dtolnay/rust-toolchain` は composite action であることを GitHub API で確認。Node 20 action は不使用 |
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | workspace の宣言 MSRV で全6 crate を確認 |
 | `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
 | `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
@@ -129,7 +128,8 @@
 | placeholder search | passed | README、CONTRIBUTING、bench/fuzz README、unit_001 に `TODO`、`TBD`、`xxx`、`XXX` はない |
 | `cargo bench` | not run | M0 は配置だけを固定し、測定対象となる core API は M1 で実装するため |
 | fuzz smoke | not run | M0 は配置だけを固定し、safe API と state decode target は M1 で実装するため |
-| skill validator | not run | 追加・更新 skill ごとに実行する |
+| skill validator | passed | `quick_validate.py` を追加4 skill と更新5 skillへ実行し、9件すべて `Skill is valid!` |
+| skill residue search | passed | 追加・更新 skill に `swbt`、`bumble`、`demi` など他 project 固有語と生成時の仮テキストがないことを確認 |
 
 ## 10. 先送り事項
 

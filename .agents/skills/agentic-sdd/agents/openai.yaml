@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agentic SDD"
+  short_description: "Select and execute the next quartors work unit"
+  default_prompt: "Use $agentic-sdd to select and execute the next quartors roadmap work unit."
