@@ -1,0 +1,129 @@
+# M0 リポジトリ基盤仕様書
+
+## 1. 概要
+
+### 1.1 目的
+
+`quartors` の Rust workspace と Python package を、後続の M1 から M7 が同じ品質ゲートで増分開発できる状態にする。初期ファイルに残る別プロジェクト由来の設定を除き、crate、package、native module の名前と依存境界を固定する。
+
+### 1.2 起点 / source
+
+| source | 内容 | path |
+|---|---|---|
+| user request | M0 の中途半端な既存作業を修正し、Rust/Python 混成構成と niart120 の既存リポジトリ由来の開発環境・skills を導入する | current thread |
+| roadmap | workspace、6 crate、Python package、CI、bench/fuzz 配置と M0 出口条件 | `spec/initial/roadmap.md` M0 |
+| architecture | crate 責務、依存方向、PyO3 を binding crate に限定する境界 | `spec/initial/architecture.md` |
+| API | `quartors._native`、`quartors.__version__`、型情報の公開契約 | `spec/initial/api.md` |
+
+### 1.3 use case
+
+| actor / boundary | 入力または状態 | 期待する観測結果 | 制約 |
+|---|---|---|---|
+| Rust 開発者 | repository root で Cargo command を実行する | 6 crate を含む workspace を循環依存なしで build/test できる | 中核5 crate に PyO3 を入れない |
+| Python 利用者 | 開発環境へ package を install して `import quartors` する | `quartors.__version__ == "0.1.0"` を取得できる | native module は `quartors._native` とする |
+| contributor | README と CONTRIBUTING を読む | 仕様正本と実行すべき品質ゲートへ到達できる | 未実装機能を利用可能と説明しない |
+| CI | pull request または main push | Rust と Python の format、lint、type、test、build を再現できる | Python 3.13/3.14 と主要3 OS を対象にする |
+| coding agent | repository-local skills を選ぶ | Rust、Python、PyO3、文書、配布の境界に合う手順を使える | 他プロジェクト固有語を残さない |
+
+## 2. 対象範囲
+
+- Cargo workspace と中核5 crate、`bindings/quartors-python` の skeleton
+- Maturin を build backend とする mixed Rust/Python package
+- `python/quartors`、`py.typed`、`_native.pyi`、import smoke test
+- Rust/Python の formatter、linter、type checker、test、CI
+- benchmark と fuzz target の配置
+- README、CONTRIBUTING、git/toolchain の基盤設定
+- niart120 の既存 Rust/Python repositories を根拠にした repository-local skills の追加・テーラリング
+
+## 3. 対象外
+
+- M1 のゲーム状態、ルール、観測、対称変換
+- M2 以降の探索、データ、自己対戦、Arena
+- Python から公開する `State` などの本実装
+- wheel release matrix、PyPI 公開、consumer repository 統合
+- benchmark 数値や fuzz corpus の確立
+- crates.io への個別 crate 公開
+
+## 4. 関連 docs
+
+- `AGENTS.md`
+- `spec/initial/rules.md`
+- `spec/initial/api.md`
+- `spec/initial/architecture.md`
+- `spec/initial/roadmap.md`
+
+## 5. 振る舞い仕様
+
+| 振る舞い | 入力・状態 | 期待結果 | 備考 |
+|---|---|---|---|
+| workspace metadata | repository root の `Cargo.toml` | 固定名の6 crate が member で、循環依存がない | resolver 3、Rust 2024 |
+| dependency boundary | `quartors-core` の dependency graph | PyO3、Python、NumPy が含まれない | binding crate だけが PyO3 を持つ |
+| Rust skeleton | workspace build/test | 全 crate が warning なしで build/test できる | 機能 API は M1 以降 |
+| Python import | Maturin が install した package | `quartors.__version__` が package version と一致する | `_native` は非公開実装 |
+| static quality | repository root の品質ゲート | rustfmt、Clippy、Ruff、ty が成功する | warning を error として扱う |
+| repository docs | README の仕様リンクと CONTRIBUTING の commands | 参照先が存在し、ローカル検証手順が現在の構成と一致する | 説明文の固定文字列は test しない |
+| future test placement | `benches/` と `fuzz/` | M1 以降が置き場所と実行境界を判断できる | M0 では benchmark/fuzz 実装を要求しない |
+| skill selection | `.agents/skills` | mixed project の仕様駆動、公開境界、文書、PyPI 配布を扱える | 各 skill validator が成功する |
+
+## 6. TDD Test List
+
+| status | item | type | layer | notes |
+|---|---|---|---|---|
+| red | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | 2026-08-03: root `Cargo.toml` 不在により期待どおり失敗。`quartors-core` の graph に PyO3 がないことを含む |
+| todo | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | `quartors._native` を実装詳細に保つ |
+| todo | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | swbt 固有設定を除く |
+| todo | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | workflow 構文とローカル command を照合する |
+| todo | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | リンクと path だけを機械検査する |
+| todo | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | agentic SDD、docs、Python/Rust boundary、PyPI release |
+
+## 7. 設計メモ
+
+- Python package は Maturin の推奨 mixed layout に合わせて `python/quartors` に置き、native module を `quartors._native` とする。
+- 0.1.0 の対応 Python は仕様と初期 metadata に合わせて 3.13 以上とする。CI は 3.13 と 3.14 を直接検査する。
+- 中核 crate は Python toolchain なしでも個別に build/test できる依存境界を保つ。workspace 全体の binding build では Python 開発環境を必要とする。
+- niart120 の既存 repositories は採用候補の根拠であり、quartors の仕様と Maturin 構成を優先してテーラリングする。
+
+## 8. 対象ファイル
+
+| path | change | 内容 |
+|---|---|---|
+| `Cargo.toml` | new | workspace metadata と共通依存 |
+| `crates/quartors-*/` | new | 中核5 crate skeleton |
+| `bindings/quartors-python/` | new | PyO3 binding crate skeleton |
+| `python/quartors/` | new | Python package、stub、typed marker |
+| `pyproject.toml` | modify | uv_build 由来設定を Maturin mixed package へ変更 |
+| `tests/python/` | new | import/package smoke |
+| `.github/workflows/ci.yml` | new | Rust/Python CI |
+| `README.md`, `CONTRIBUTING.md` | new | 利用・開発入口 |
+| `.gitignore`, `.gitattributes`, `.python-version`, `rust-toolchain.toml` | new | 再現可能な開発環境 |
+| `benches/`, `fuzz/` | new | M1 以降の配置契約 |
+| `.agents/skills/` | modify | mixed project 向け skills |
+
+## 9. 検証
+
+| command | result | notes |
+|---|---|---|
+| `cargo metadata --format-version 1` | failed as expected | root `Cargo.toml` 不在を red として確認した |
+| `cargo build --workspace --all-features` | not run | workspace 作成後に実行する |
+| `cargo test --workspace --all-targets --all-features` | not run | workspace 作成後に実行する |
+| `cargo fmt --all -- --check` | not run | Rust source 作成後に実行する |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | not run | Rust source 作成後に実行する |
+| `uv lock --check` | not run | pyproject 更新と lock 作成後に実行する |
+| `uv run ruff format --check .` | not run | Python source 作成後に実行する |
+| `uv run ruff check .` | not run | Python source 作成後に実行する |
+| `uv run ty check --no-progress` | not run | Python source 作成後に実行する |
+| `uv run pytest tests/python` | not run | Maturin install 後に実行する |
+| `uv run maturin build` | not run | mixed package 作成後に実行する |
+| skill validator | not run | 追加・更新 skill ごとに実行する |
+
+## 10. 先送り事項
+
+- M1 で `quartors-core` の Criterion benchmark と cargo-fuzz target を実装する。M0 は配置と実行方針だけを固定する。
+- M7 で wheel の OS/architecture matrix、Trusted Publisher、consumer smoke、PyPI 公開手順を完成させる。
+
+## 11. チェックリスト
+
+- [x] 対象範囲と対象外を確認した
+- [x] TDD Test List を更新した
+- [x] 検証結果または未実行理由を記録した
+- [x] package / release / public API に触れる場合の gate を記録した
