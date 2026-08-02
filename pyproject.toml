@@ -74,10 +74,12 @@ src = ["python", "tests"]
 target-version = "py313"
 force-exclude = true
 extend-exclude = [
+    ".agents",
     ".uv-cache",
     ".venv",
     "build",
     "dist",
+    "spec",
     "target",
 ]
 
@@ -152,4 +154,3 @@ empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = [
     "error",
 ]
-

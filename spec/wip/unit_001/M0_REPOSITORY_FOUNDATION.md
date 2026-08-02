@@ -71,7 +71,7 @@
 |---|---|---|---|---|
 | refactor-skipped | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | red は root manifest 不在。green では6 members、仕様どおりの path dependencies、core の依存なし、全 crate build/test を確認。追加の構造変更はない |
 | refactor-skipped | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | red は package source 不在による `ModuleNotFoundError`。green では Maturin install、公開 import、distribution version、wheel 内の `_native.pyi` / `py.typed` を確認。追加の構造変更はない |
-| todo | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | swbt 固有設定を除く |
+| refactor-skipped | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | red は Rust source の末尾空行と Ruff 0.16 が仕様書の code block を整形対象にしたこと。source/test に対象を限定して全 gate を green。追加の構造変更はない |
 | todo | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | workflow 構文とローカル command を照合する |
 | todo | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | リンクと path だけを機械検査する |
 | todo | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | agentic SDD、docs、Python/Rust boundary、PyPI release |
@@ -107,17 +107,18 @@
 | `cargo tree -p quartors-core --locked` | passed | 出力は `quartors-core v0.1.0` のみで PyO3 を含まない |
 | `cargo build --workspace --all-features --locked` | passed | 6 crate の dev build 成功 |
 | `cargo test --workspace --all-targets --all-features --locked` | passed | 6 crate、0 tests、全て成功。M0 は skeleton のため unit test なし |
-| `cargo fmt --all -- --check` | not run | Rust source 作成後に実行する |
-| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | not run | Rust source 作成後に実行する |
-| `uv lock --check` | not run | pyproject 更新と lock 作成後に実行する |
-| `uv run ruff format --check .` | not run | Python source 作成後に実行する |
-| `uv run ruff check .` | not run | Python source 作成後に実行する |
-| `uv run ty check --no-progress` | not run | Python source 作成後に実行する |
+| `cargo fmt --all -- --check` | passed | 初回は末尾空行を検出して red、`cargo fmt --all` 後に成功 |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | 全6 crate、warning なし |
+| `uv lock --check` | passed | CPython 3.13.5、27 packages を lock どおり解決 |
+| `uv run ruff format --check .` | passed | `spec` と `.agents` を対象外にし、Python source/test 6 files を確認 |
+| `uv run ruff check .` | passed | no findings |
+| `uv run ty check --no-progress` | passed | no findings |
 | `uv sync --locked --dev` | passed | CPython 3.14.6 の `.venv` へ mixed project と lock 済み dev dependencies を install |
 | `uv run python -c "import quartors; print(quartors.__version__)"` | passed | `0.1.0` を出力 |
 | `uv run pytest tests/python` | passed | 1 passed |
 | `uv run maturin build --locked` | passed | CPython 3.14 Windows wheel を生成 |
 | wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
+| `codex execpolicy check` | passed | Cargo fmt/Clippy と Ruff lint が allow、`maturin publish` が unmatched であることを確認 |
 | skill validator | not run | 追加・更新 skill ごとに実行する |
 
 ## 10. 先送り事項
