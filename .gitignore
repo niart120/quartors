@@ -1,0 +1,29 @@
+# Rust
+/target/
+
+# Python
+/.python-version.local
+/.uv-cache/
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Package artifacts
+/build/
+/dist/
+*.egg-info/
+
+# Local test output
+/tmp/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
