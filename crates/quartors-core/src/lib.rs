@@ -208,6 +208,44 @@ impl Iterator for LegalActionsIter {
 impl ExactSizeIterator for LegalActionsIter {}
 impl std::iter::FusedIterator for LegalActionsIter {}
 
+/// An action that cannot be applied to a state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IllegalAction {
+    /// The action is not legal in the current phase.
+    NotLegal {
+        /// Rejected action.
+        action: Action,
+        /// Phase in which the action was rejected.
+        phase: Phase,
+    },
+    /// No action can be applied after the game has ended.
+    Terminal {
+        /// Rejected action.
+        action: Action,
+    },
+}
+
+impl fmt::Display for IllegalAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotLegal { action, phase } => write!(
+                formatter,
+                "action {} is not legal in the {phase:?} phase",
+                action.id()
+            ),
+            Self::Terminal { action } => {
+                write!(
+                    formatter,
+                    "action {} cannot be applied after game end",
+                    action.id()
+                )
+            }
+        }
+    }
+}
+
+impl Error for IllegalAction {}
+
 /// An immutable Quarto game state.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct State {
@@ -301,6 +339,12 @@ impl State {
         self.outcome.is_some()
     }
 
+    /// Return the legal-action bit mask.
+    #[must_use]
+    pub fn legal_mask_bits(&self) -> u16 {
+        self.legal_actions().mask()
+    }
+
     /// Return all actions legal in the current state.
     #[must_use]
     pub fn legal_actions(&self) -> LegalActions {
@@ -319,6 +363,61 @@ impl State {
                     });
                 LegalActions(!occupied)
             }
+        }
+    }
+
+    /// Apply a legal action and return a new state.
+    pub fn apply(&self, action: Action) -> Result<Self, IllegalAction> {
+        if self.is_terminal() {
+            return Err(IllegalAction::Terminal { action });
+        }
+        if !self.legal_actions().contains(action) {
+            return Err(IllegalAction::NotLegal {
+                action,
+                phase: self.phase,
+            });
+        }
+        Ok(self.apply_unchecked(action))
+    }
+
+    /// Apply an action whose legality has already been checked.
+    pub(crate) fn apply_unchecked(&self, action: Action) -> Self {
+        let mut next = *self;
+        next.ply += 1;
+        match self.phase {
+            Phase::Select => {
+                next.remaining_mask &= !(1_u16 << action.id());
+                next.selected_piece = action.id();
+                next.actor = self.actor.other();
+                next.phase = Phase::Place;
+            }
+            Phase::Place => {
+                next.board[usize::from(action.id())] = self.selected_piece;
+                next.selected_piece = EMPTY;
+                next.phase = Phase::Select;
+            }
+        }
+        next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Player, State};
+
+    #[test]
+    fn checked_and_prevalidated_transitions_match() {
+        let state = State::initial(Player::P0);
+        for action in state.legal_actions() {
+            assert_eq!(state.apply(action).unwrap(), state.apply_unchecked(action));
+        }
+
+        let placing = state.apply(Action::try_from(0).unwrap()).unwrap();
+        for action in placing.legal_actions() {
+            assert_eq!(
+                placing.apply(action).unwrap(),
+                placing.apply_unchecked(action)
+            );
         }
     }
 }
