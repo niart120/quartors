@@ -37,7 +37,12 @@ fn benchmark_core(criterion: &mut Criterion) {
         bencher.iter(|| black_box(winning).apply(black_box(action(3))).unwrap());
     });
     criterion.bench_function("state/observation_v1", |bencher| {
-        bencher.iter(|| black_box(winning).observation_v1().unwrap());
+        let mut observation = [0.0; quartors_core::OBSERVATION_SIZE];
+        bencher.iter(|| {
+            black_box(winning)
+                .observation_v1(black_box(&mut observation))
+                .unwrap();
+        });
     });
 }
 

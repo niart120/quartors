@@ -1,4 +1,5 @@
 use proptest::prelude::*;
+use std::{hint::black_box, time::Duration};
 
 use crate::{ACTION_SIZE, Action, Player, STATE_ENCODING_SIZE, State};
 
@@ -57,4 +58,20 @@ proptest! {
 #[test]
 fn state_fits_the_fixed_value_type_budget() {
     assert!(std::mem::size_of::<State>() <= 32);
+}
+
+#[test]
+#[ignore = "run explicitly as the apply_unchecked Criterion baseline"]
+fn criterion_baseline_for_apply_unchecked() {
+    let state = State::initial(Player::P0);
+    let action = Action::try_from(0).unwrap();
+    let mut criterion = criterion::Criterion::default()
+        .without_plots()
+        .sample_size(10)
+        .warm_up_time(Duration::from_millis(100))
+        .measurement_time(Duration::from_millis(200));
+    criterion.bench_function("state/apply_unchecked", |bencher| {
+        bencher.iter(|| black_box(state).apply_unchecked(black_box(action)));
+    });
+    criterion.final_summary();
 }

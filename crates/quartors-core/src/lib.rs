@@ -404,6 +404,8 @@ pub struct State {
     outcome: Option<Outcome>,
 }
 
+const _: () = assert!(std::mem::size_of::<State>() <= 32);
+
 impl State {
     /// Construct the empty board with `first_selector` acting in SELECT.
     #[must_use]
@@ -529,6 +531,11 @@ impl State {
     }
 
     /// Apply a legal action and return a new state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IllegalAction::NotLegal`] when `action` is unavailable in the
+    /// current phase, or [`IllegalAction::Terminal`] after game end.
     pub fn apply(&self, action: Action) -> Result<Self, IllegalAction> {
         if self.is_terminal() {
             return Err(IllegalAction::Terminal { action });
@@ -554,14 +561,20 @@ impl State {
         transformed
     }
 
-    /// Return observation version 1 as a fixed-length array.
-    pub fn observation_v1(&self) -> Result<ObservationV1, TerminalState> {
-        let mut observation = [0.0; OBSERVATION_SIZE];
-        encode_observation_v1(self, &mut observation)?;
-        Ok(observation)
+    /// Encode observation version 1 into a caller-owned fixed-length buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TerminalState`] when this state has already ended.
+    pub fn observation_v1(&self, out: &mut ObservationV1) -> Result<(), TerminalState> {
+        encode_observation_v1(self, out)
     }
 
     /// Validate every state invariant fixed by the rules specification.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidState`] with the first violated invariant.
     pub fn validate(&self) -> Result<(), InvalidState> {
         let mut unavailable = 0_u16;
         let mut placement_count = 0_u8;
@@ -670,6 +683,11 @@ impl State {
     }
 
     /// Decode and validate a state encoding version 1.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StateDecodeError`] for a wrong byte length, an invalid field,
+    /// or fields that violate a state invariant.
     pub fn decode_v1(encoded: &[u8]) -> Result<Self, StateDecodeError> {
         let encoded: &[u8; STATE_ENCODING_SIZE] =
             encoded
@@ -796,6 +814,12 @@ impl State {
 }
 
 /// Encode a non-terminal state into observation version 1.
+///
+/// The caller owns `out`; the function overwrites all 160 values.
+///
+/// # Errors
+///
+/// Returns [`TerminalState`] when `state` has already ended.
 pub fn encode_observation_v1(state: &State, out: &mut ObservationV1) -> Result<(), TerminalState> {
     if state.is_terminal() {
         return Err(TerminalState);

@@ -133,9 +133,9 @@ impl PyState {
     }
 
     fn observation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
-        let observation = self
-            .inner
-            .observation_v1()
+        let mut observation = [0.0; OBSERVATION_SIZE];
+        self.inner
+            .observation_v1(&mut observation)
             .map_err(|error| TerminalStateError::new_err(error.to_string()))?;
         observation.to_vec().into_pyarray(py).reshape([10, 4, 4])
     }

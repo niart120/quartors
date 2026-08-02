@@ -171,7 +171,12 @@ class State:
         return tuple(self.__value.legal_actions())
 
     def apply(self, action: int) -> Self:
-        """Apply one legal action and return a new state."""
+        """Apply one legal action and return a new state.
+
+        Raises:
+            IllegalActionError: If the value is not an integer in ``0..15``,
+                is unavailable in the current phase, or the game has ended.
+        """
         return self._from_native(self.__value.apply(action))
 
     def apply_many(self, actions: Iterable[int]) -> Self:
@@ -182,11 +187,15 @@ class State:
         return state
 
     def action_mask(self) -> npt.NDArray[np.bool_]:
-        """Return an independent C-contiguous legal-action mask."""
+        """Return an independent C-contiguous ``bool`` array of shape ``(16,)``."""
         return self.__value.action_mask()
 
     def observation(self) -> npt.NDArray[np.float32]:
-        """Return an independent C-contiguous observation version 1."""
+        """Return an independent C-contiguous ``float32`` array of shape ``(10, 4, 4)``.
+
+        Raises:
+            TerminalStateError: If the game has ended.
+        """
         return self.__value.observation()
 
     def transform(self, symmetry: BoardSymmetry) -> Self:
@@ -210,7 +219,15 @@ def transform_action(action: int, phase: Phase, symmetry: BoardSymmetry) -> int:
 def encode_states(
     states: Sequence[State],
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.bool_]]:
-    """Encode non-terminal states into one observation and action-mask batch."""
+    """Encode non-terminal states into one observation and action-mask batch.
+
+    Returns:
+        A C-contiguous ``float32`` array of shape ``(N, 10, 4, 4)`` and an
+        independent C-contiguous ``bool`` array of shape ``(N, 16)``.
+
+    Raises:
+        TerminalStateError: If any input state has ended. No partial arrays are returned.
+    """
     return _native.encode_states([state._native_value for state in states])
 
 

@@ -12,6 +12,12 @@ fn observation_index(channel: usize, position: usize) -> usize {
     channel * 16 + position
 }
 
+fn observation(state: &State) -> [f32; OBSERVATION_SIZE] {
+    let mut output = [f32::NAN; OBSERVATION_SIZE];
+    state.observation_v1(&mut output).unwrap();
+    output
+}
+
 fn observation_state() -> State {
     State::initial(Player::P0)
         .apply(action(5))
@@ -63,18 +69,15 @@ fn observation_v1_has_the_normative_channels_and_action_mask() {
 #[test]
 fn select_observation_has_no_selected_piece_or_place_planes() {
     let state = State::initial(Player::P0);
-    let observation = state.observation_v1().unwrap();
+    let observation = observation(&state);
     assert_eq!(observation, [0.0; OBSERVATION_SIZE]);
 }
 
 #[test]
 fn transformed_observation_moves_board_planes_only() {
     let state = observation_state();
-    let original = state.observation_v1().unwrap();
-    let transformed = state
-        .transform(BoardSymmetry::Rotate90)
-        .observation_v1()
-        .unwrap();
+    let original = observation(&state);
+    let transformed = observation(&state.transform(BoardSymmetry::Rotate90));
     let mapped_position = 10;
 
     for channel in 0..5 {
@@ -138,7 +141,10 @@ fn terminal_state_encoding_is_canonical_and_observation_is_rejected() {
     assert_eq!(encoded[20], u8::MAX);
     assert_eq!(encoded[22], 2);
     assert_eq!(State::decode_v1(&encoded).unwrap(), state);
-    assert_eq!(state.observation_v1(), Err(TerminalState));
+    assert_eq!(
+        state.observation_v1(&mut [0.0; OBSERVATION_SIZE]),
+        Err(TerminalState)
+    );
 }
 
 #[test]
