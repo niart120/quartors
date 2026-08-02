@@ -70,7 +70,7 @@
 | status | item | type | layer | notes |
 |---|---|---|---|---|
 | refactor-skipped | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | red は root manifest 不在。green では6 members、仕様どおりの path dependencies、core の依存なし、全 crate build/test を確認。追加の構造変更はない |
-| todo | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | `quartors._native` を実装詳細に保つ |
+| refactor-skipped | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | red は package source 不在による `ModuleNotFoundError`。green では Maturin install、公開 import、distribution version、wheel 内の `_native.pyi` / `py.typed` を確認。追加の構造変更はない |
 | todo | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | swbt 固有設定を除く |
 | todo | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | workflow 構文とローカル command を照合する |
 | todo | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | リンクと path だけを機械検査する |
@@ -113,8 +113,11 @@
 | `uv run ruff format --check .` | not run | Python source 作成後に実行する |
 | `uv run ruff check .` | not run | Python source 作成後に実行する |
 | `uv run ty check --no-progress` | not run | Python source 作成後に実行する |
-| `uv run pytest tests/python` | not run | Maturin install 後に実行する |
-| `uv run maturin build` | not run | mixed package 作成後に実行する |
+| `uv sync --locked --dev` | passed | CPython 3.14.6 の `.venv` へ mixed project と lock 済み dev dependencies を install |
+| `uv run python -c "import quartors; print(quartors.__version__)"` | passed | `0.1.0` を出力 |
+| `uv run pytest tests/python` | passed | 1 passed |
+| `uv run maturin build --locked` | passed | CPython 3.14 Windows wheel を生成 |
+| wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
 | skill validator | not run | 追加・更新 skill ごとに実行する |
 
 ## 10. 先送り事項
