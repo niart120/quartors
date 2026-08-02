@@ -1,0 +1,4 @@
+interface:
+  display_name: "PyPI Release"
+  short_description: "Plan and verify a quartors PyPI release"
+  default_prompt: "Use $pypi-release to plan or execute a quartors PyPI release from the repository runbook."

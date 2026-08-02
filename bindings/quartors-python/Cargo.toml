@@ -1,0 +1,25 @@
+[package]
+name = "quartors-python"
+description = "Private PyO3 extension backing the quartors Python package."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3.workspace = true
+quartors-arena.workspace = true
+quartors-core.workspace = true
+quartors-data.workspace = true
+quartors-search.workspace = true
+quartors-selfplay.workspace = true
+
+[lints]
+workspace = true

@@ -4,29 +4,29 @@
 # intentionally remain subject to approval.
 
 prefix_rule(
-    pattern = ["cargo", "fmt", "--check"],
+    pattern = ["cargo", "fmt", "--all", "--", "--check"],
     justification = "Check Rust formatting without modifying source files.",
-    match = ["cargo fmt --check"],
+    match = ["cargo fmt --all -- --check"],
     not_match = ["cargo fmt"],
 )
 
 prefix_rule(
-    pattern = ["cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings"],
+    pattern = ["cargo", "clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"],
     justification = "Run the repository's strict Clippy gate.",
-    match = ["cargo clippy --all-targets --all-features -- -D warnings"],
+    match = ["cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"],
     not_match = ["cargo clippy --fix"],
 )
 
 prefix_rule(
-    pattern = ["cargo", "test", "--all-features"],
+    pattern = ["cargo", "test", "--workspace", "--all-targets", "--all-features", "--locked"],
     justification = "Run the repository's all-features test suite.",
-    match = ["cargo test --all-features"],
+    match = ["cargo test --workspace --all-targets --all-features --locked"],
 )
 
 prefix_rule(
-    pattern = ["cargo", "build", "--all-features"],
+    pattern = ["cargo", "build", "--workspace", "--all-features", "--locked"],
     justification = "Build the repository with all features enabled.",
-    match = ["cargo build --all-features"],
+    match = ["cargo build --workspace --all-features --locked"],
     not_match = ["cargo install"],
 )
 
@@ -48,6 +48,68 @@ prefix_rule(
     justification = "Assemble and verify the local Cargo package without publishing it.",
     match = ["cargo package"],
     not_match = ["cargo publish"],
+)
+
+prefix_rule(
+    pattern = ["cargo", "metadata", "--locked", "--format-version", "1"],
+    justification = "Inspect the locked Cargo workspace graph.",
+    match = ["cargo metadata --locked --format-version 1"],
+)
+
+prefix_rule(
+    pattern = ["uv", "lock", "--check"],
+    justification = "Check that the Python dependency lock matches pyproject.toml.",
+    match = ["uv lock --check"],
+)
+
+prefix_rule(
+    pattern = ["uv", "sync", "--locked", "--dev"],
+    justification = "Install the locked local development environment.",
+    match = ["uv sync --locked --dev"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "ruff", "format", "--check", "."],
+    justification = "Check Python formatting without modifying source files.",
+    match = ["uv run ruff format --check ."],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "ruff", "check", "."],
+    justification = "Run the repository's Python lint gate.",
+    match = ["uv run ruff check ."],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "ty", "check", "--no-progress"],
+    justification = "Run the repository's Python type-checking gate.",
+    match = ["uv run ty check --no-progress"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "pytest", "tests/python"],
+    justification = "Run the Python package test suite.",
+    match = ["uv run pytest tests/python"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "python", "-m", "pytest", "tests/python"],
+    justification = "Run the Python package test suite through the selected interpreter.",
+    match = ["uv run python -m pytest tests/python"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "maturin", "develop", "--locked"],
+    justification = "Install the local native extension into the locked development environment.",
+    match = ["uv run maturin develop --locked"],
+    not_match = ["uv run maturin publish"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "maturin", "build", "--locked"],
+    justification = "Build the mixed Rust/Python wheel without publishing it.",
+    match = ["uv run maturin build --locked"],
+    not_match = ["uv run maturin publish"],
 )
 
 prefix_rule(
@@ -110,7 +172,7 @@ prefix_rule(
     pattern = ["gh", "repo", "view"],
     justification = "Inspect GitHub repository metadata without changing remote state.",
     match = ["gh repo view --json nameWithOwner,visibility,url,defaultBranchRef"],
-    not_match = ["gh repo delete niart120/swbt-rs"],
+    not_match = ["gh repo delete niart120/quartors"],
 )
 
 prefix_rule(

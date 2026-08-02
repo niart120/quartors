@@ -1,4 +1,4 @@
 interface:
   display_name: "TDD Workflow"
-  short_description: "Run a work unit with TDD"
-  default_prompt: "Read the work specification and complete test-list items through TDD with one commit per item."
+  short_description: "Run the quartors mixed Rust and Python TDD workflow"
+  default_prompt: "Use $tdd-workflow to implement the current work unit one test item at a time."

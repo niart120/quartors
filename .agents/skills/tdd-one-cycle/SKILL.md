@@ -1,45 +1,29 @@
 ---
 name: tdd-one-cycle
-description: "この Rust repo の TDD Test List から 1 item だけを選び、red、green、必要な refactor まで 1 cycle 進める skill。ユーザが TDD の 1 サイクル、red/green/refactor、テストを1つ消化、spec/wip の TDD item 実装を依頼したときに使う。"
+description: "この Rust/Python 混成 repo の TDD Test List から1項目だけを選び、red、green、必要な refactor まで進める skill。ユーザが TDD の1 cycle、Rust/Python test 1項目、red/green/refactor を求めるときに使う。"
 ---
 
 # TDD One Cycle
 
-TDD Test List の 1 item だけを扱う。複数 item をまとめて green にしない。
-
 ## Preconditions
 
-- 対象 item が 1 つに絞られている。
-- 関連 spec と docs を読んでいる。
-- 変更前の git status を確認している。
+- 対象 item、観測面、non-goals が1つに絞られている。
+- 関連 spec と既存実装を読んでいる。
+- branch と worktree 状態を確認している。
 
 ## Cycle
 
-1. item の観測対象と non-goals を確認する。
-2. 失敗する test を先に書く。
-3. red が期待した理由で失敗したことを確認する。
-4. 最小の実装で green にする。
-5. 同じ command で green を確認する。
-6. 必要なら `refactor-after-green` を使う。
-7. `spec/wip` の TDD Test List と検証欄を更新する。
+1. 対象契約を最小 layer の test または再現 command で red にする。
+2. 失敗理由が欠けている振る舞いと一致することを確認する。
+3. 最小の実装で同じ test を green にする。
+4. 変更層に応じた静的 gate を実行する。
+5. 必要なら `refactor-after-green` を使い、同じ test で振る舞い不変を確認する。
+6. work unit の status、command、結果、未実行理由を更新する。
+7. test、実装、spec 更新を1つの論理 commit にする。
 
-## Verification
+## Gate examples
 
-通常候補:
-
-```powershell
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
-```
-
-対象 tree や project metadata がまだない場合は、未実行理由を spec に書く。
-
-## Output
-
-```text
-TDD status:
-- item:
-- state: red | green | refactor-done | refactor-skipped
-- command:
-- notes:
-```
+- Rust: 対象 `cargo test -p <crate>`、rustfmt、Clippy。
+- Python: 対象 pytest、Ruff、ty。
+- PyO3/package: Rust/Python 双方、Maturin develop、必要な wheel smoke。
+- metadata/docs: Cargo metadata、lock check、relative link、validator など対象を直接検査する command。

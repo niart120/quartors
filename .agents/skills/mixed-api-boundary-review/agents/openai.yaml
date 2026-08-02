@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mixed API Boundary Review"
+  short_description: "Review Rust, PyO3, Python, and stub boundaries"
+  default_prompt: "Use $mixed-api-boundary-review to review a Rust and Python API change across the PyO3 boundary."

@@ -1,4 +1,4 @@
 interface:
   display_name: "Agentic Self Review"
-  short_description: "Review change readiness"
-  default_prompt: "Review the current changes, quality gates, and remaining risks before handoff or a PR."
+  short_description: "Audit quartors work before completion"
+  default_prompt: "Use $agentic-self-review to audit this work unit before completion."

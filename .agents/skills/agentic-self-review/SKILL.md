@@ -1,60 +1,32 @@
 ---
 name: agentic-self-review
-description: "この Rust repo の仕様変更、実装、TDD cycle、PR 前に品質 gate、未実行テスト、未検証リスク、Subagent 指摘の採否を整理する self-review skill。作業完了前、handoff、PR 本文準備、gate 結果報告で使う。"
+description: "この Rust/Python 混成 repo の仕様変更、実装、TDD cycle、PR 前に品質 gate、crate/PyO3/Python 境界、未実行テスト、未検証リスクを整理する self-review skill。作業完了前、handoff、PR 本文、gate 結果報告で使う。"
 ---
 
 # Agentic Self Review
 
-完了宣言ではなく、何が確認済みで何が未検証かを人間が判断できる形に圧縮する。
+完了宣言ではなく、何が確認済みで何が未検証かを判断できる証拠へ圧縮する。
 
 ## Process
 
-1. 対象の `spec/wip`、Intent Delta、non-goals を確認する。
-2. diff と仕様の明示要件を照合する。
-3. 実行した command、validator、test、hook を evidence として記録する。
-4. 未実行 gate は `not run`、対象外は `not applicable` と書く。
-5. docs / spec / skill / PR body を変更した場合は `docs-quality-review` で文言、置き場所、根拠を確認する。
-6. docs / spec / skill だけの変更でも、仮テキスト残りと skill validation を確認する。
-7. 問題がある場合は findings を先に出す。
-8. 問題がない場合も、残る test gap と未検証事項を明記する。
+1. 対象 `spec/wip`、Intent Delta、non-goals、完了条件を確認する。
+2. diff と `spec/initial` の明示要件を項目ごとに照合する。
+3. 変更した crate、Python module、PyO3、metadata、docs、skills を分類する。
+4. 実行 command と結果を evidence として記録する。未実行は `not run`、対象外は `not applicable` とする。
+5. 公開文書は `docs-quality-review`、混成 API は `mixed-api-boundary-review` の findings と採否を確認する。
+6. 問題がある場合は findings を先に出す。問題がなくても残る test gap を書く。
 
 ## Gates
 
-| Gate | Evidence |
+| gate | evidence |
 |---|---|
-| Requirements | `AGENTS.md`、`spec/initial`、対象 spec との照合。 |
-| Scope | 対象範囲、対象外、先送り事項。 |
-| TDD / Tests | red / green 履歴、`cargo test` 結果、未実行理由。 |
-| Static | `cargo fmt --check`、`cargo clippy`、skill validation。 |
-| Package | `cargo build`、`cargo package`、Cargo metadata 検査。 |
-| Integration Review | diff、scope drift、指摘の採否。 |
+| Requirements | `AGENTS.md`、`spec/initial`、対象 work unit との照合 |
+| Scope | 対象範囲、対象外、先送り、余計な変更の有無 |
+| Rust | rustfmt、Clippy、対象 test、workspace build、dependency graph |
+| Python | Ruff、ty、pytest、公開 import、stub、typed marker |
+| Mixed package | Maturin develop/build、wheel contents、必要な consumer smoke |
+| Documentation | 正本、relative links、API/metadata と説明の一致 |
+| Skills | validator、他 project 固有語、実在しない command の有無 |
+| Remote | CI、PR、release、公開先。対象外または未実行を区別 |
 
-## Report
-
-```markdown
-## Agentic SDD Report
-
-### Work
-- spec:
-- intent delta:
-- non-goals:
-
-### Findings
-| severity | finding | evidence | disposition |
-|---|---|---|---|
-
-### Gates
-| gate | result | evidence |
-|---|---|---|
-
-### Next
-- deferred:
-- next candidate:
-```
-
-## Rules
-
-- evidence が弱い項目を pass にしない。
-- docs / skill のみ変更では Rust test を省略できるが、skill validation と residue check は実行する。
-- README や公開 docs の変更では、agent 向けの手順や作業履歴が混ざっていないか確認する。
-- Cargo metadata に触れた場合は `cargo build --all-features` を省略しない。
+docs/skill だけの変更では製品 test を省略できるが、変更対象の link/validator/residue check は実行する。PyO3、Python 公開 API、package metadata に触れた場合は Rust/Python 双方の gate を狭い crate test で代用しない。

@@ -1,19 +1,23 @@
 [project]
 name = "quartors"
 version = "0.1.0"
-description = ""
+description = "Quarto game engine, search, self-play, arena, and dataset tooling."
 readme = "README.md"
 authors = [
-    { name = "niart120", email = "38847256+niart120@users.noreply.github.com" }
+    { name = "niart120", email = "38847256+niart120@users.noreply.github.com" },
 ]
 maintainers = [
-    { name = "niart120", email = "38847256+niart120@users.noreply.github.com" }
+    { name = "niart120", email = "38847256+niart120@users.noreply.github.com" },
 ]
 requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 keywords = [
-
+    "board-game",
+    "mcts",
+    "quarto",
+    "reinforcement-learning",
+    "self-play",
 ]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -25,15 +29,21 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Games/Entertainment :: Board Games",
     "Topic :: Software Development :: Libraries",
     "Typing :: Typed",
 ]
-dependencies = [
-]
+dependencies = []
 
+[project.urls]
+Documentation = "https://github.com/niart120/quartors#readme"
+Issues = "https://github.com/niart120/quartors/issues"
+Repository = "https://github.com/niart120/quartors"
 
 [dependency-groups]
 dev = [
+    "maturin>=1.13.3,<2.0",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "pyyaml>=6.0.3",
@@ -45,29 +55,33 @@ docs = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.11.25,<0.12"]
-build-backend = "uv_build"
+requires = ["maturin>=1.13.3,<2.0"]
+build-backend = "maturin"
 
 [tool.uv]
 cache-dir = ".uv-cache"
 
-[tool.uv.build-backend]
-module-name = "quartors"
-source-include = [
-    "AGENTS.md",
-    "examples/**",
-    "spec/**",
-    "tests/**",
-]
-source-exclude = [
-    "spec/publishing.md",
-]
+[tool.maturin]
+bindings = "pyo3"
+manifest-path = "bindings/quartors-python/Cargo.toml"
+module-name = "quartors._native"
+python-source = "python"
 
 [tool.ruff]
 line-length = 100
 required-version = ">=0.15.16"
-src = ["src", "tests"]
+src = ["python", "tests"]
 target-version = "py313"
+force-exclude = true
+extend-exclude = [
+    ".agents",
+    ".uv-cache",
+    ".venv",
+    "build",
+    "dist",
+    "spec",
+    "target",
+]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -119,14 +133,14 @@ convention = "google"
 strict = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["swbt"]
+known-first-party = ["quartors"]
 
 [tool.ty.environment]
 python-version = "3.13"
-root = ["./src"]
+root = ["./python"]
 
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["python", "tests"]
 
 [tool.ty.terminal]
 error-on-warning = true
@@ -134,8 +148,9 @@ output-format = "concise"
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-config --strict-markers --basetemp=tmp/pytest"
-testpaths = ["tests"]
-markers = [
-    "bumble: requires a dedicated USB Bluetooth dongle opened through Bumble",
-    "hardware: requires a target NX-family console and Bluetooth HID behavior",
+testpaths = ["tests/python"]
+xfail_strict = true
+empty_parameter_set_mark = "fail_at_collect"
+filterwarnings = [
+    "error",
 ]

@@ -1,4 +1,4 @@
 interface:
   display_name: "TDD Test List"
-  short_description: "Create behavior-based test items"
-  default_prompt: "Create or update a behavior-based TDD test list from the relevant specification."
+  short_description: "Derive behavior-focused Rust and Python test items"
+  default_prompt: "Use $tdd-test-list to derive behavior-focused test items for this change."
