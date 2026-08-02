@@ -93,6 +93,19 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["uv", "run", "python", "-m", "pytest", "tests/python"],
+    justification = "Run the Python package test suite through the selected interpreter.",
+    match = ["uv run python -m pytest tests/python"],
+)
+
+prefix_rule(
+    pattern = ["uv", "run", "maturin", "develop", "--locked"],
+    justification = "Install the local native extension into the locked development environment.",
+    match = ["uv run maturin develop --locked"],
+    not_match = ["uv run maturin publish"],
+)
+
+prefix_rule(
     pattern = ["uv", "run", "maturin", "build", "--locked"],
     justification = "Build the mixed Rust/Python wheel without publishing it.",
     match = ["uv run maturin build --locked"],

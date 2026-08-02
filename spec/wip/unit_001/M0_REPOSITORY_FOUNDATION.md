@@ -72,7 +72,7 @@
 | refactor-skipped | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | red は root manifest 不在。green では6 members、仕様どおりの path dependencies、core の依存なし、全 crate build/test を確認。追加の構造変更はない |
 | refactor-skipped | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | red は package source 不在による `ModuleNotFoundError`。green では Maturin install、公開 import、distribution version、wheel 内の `_native.pyi` / `py.typed` を確認。追加の構造変更はない |
 | refactor-skipped | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | red は Rust source の末尾空行と Ruff 0.16 が仕様書の code block を整形対象にしたこと。source/test に対象を限定して全 gate を green。追加の構造変更はない |
-| todo | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | workflow 構文とローカル command を照合する |
+| refactor-skipped | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | red は workflow 不在。green では4 jobs と3 OS x 2 Python matrix の YAML 構文、現行 Actions ref、ローカル同等 command、Rust 1.87 MSRV を確認。remote run は repository 未公開のため未実行 |
 | todo | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | リンクと path だけを機械検査する |
 | todo | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | agentic SDD、docs、Python/Rust boundary、PyPI release |
 
@@ -119,6 +119,12 @@
 | `uv run maturin build --locked` | passed | CPython 3.14 Windows wheel を生成 |
 | wheel member inspection | passed | `quartors/__init__.py`、native extension、`_native.pyi`、`py.typed`、license、SBOM を確認 |
 | `codex execpolicy check` | passed | Cargo fmt/Clippy と Ruff lint が allow、`maturin publish` が unmatched であることを確認 |
+| CI YAML inspection | passed | PyYAML で4 jobs と `3 OS x Python 3.13/3.14` matrix を取得 |
+| GitHub action ref inspection | passed | `actions/checkout` v7.0.1、`setup-uv` v9.0.0、`dtolnay/rust-toolchain` stable の current commit を GitHub API で確認 |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | workspace の宣言 MSRV で全6 crate を確認 |
+| `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
+| `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
+| GitHub Actions remote run | not run | GitHub remote が未設定のローカル初期化段階のため |
 | skill validator | not run | 追加・更新 skill ごとに実行する |
 
 ## 10. 先送り事項
