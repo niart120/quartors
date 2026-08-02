@@ -28,10 +28,7 @@ jobs:
         with:
           version: "0.12.1"
           python-version: "3.13"
-          enable-cache: true
-          cache-dependency-glob: |
-            Cargo.lock
-            uv.lock
+          enable-cache: false
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
@@ -67,6 +64,7 @@ jobs:
         with:
           version: "0.12.1"
           python-version: "3.13"
+          enable-cache: false
 
       - name: Set up Rust 1.87
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
