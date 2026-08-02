@@ -77,7 +77,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | refactor-skipped | SELECT/PLACE の合法適用が actor、phase、selected piece、remaining mask、board、ply を規則どおり遷移し、不正手を具体的に拒否する | new | unit | red は未実装 API の compile failure。green は公開3 testsとchecked/unchecked一致の内部test。phase別処理が小さく独立しており追加refactorなし |
 | refactor-skipped | 全10列・4属性の0/1で勝利し、非勝利列を除外し、満杯非勝利を draw、終局後を合法手0にする | new | unit | red は`returns`未実装のcompile failure。green は10列 x 4属性 x 2値、非勝利、draw、視点値の4 tests。勝利判定は1 pure helperで重複がなく追加refactorなし |
 | refactor-skipped | 8盤面対称変換が状態と PLACE action を同じ規則で写し、逆変換で復元し、SELECT action は変えない | new | unit | red は変換API未実装のcompile failure。green は全16位置、状態往復、合法手写像の3 tests。座標変換を`Position`へ集約済みで追加refactorなし |
-| todo | observation v1、action mask、board、render、24 byte state encoding v1 が規定の値と版契約を満たす | new | unit | terminal observation と壊れた decode の error を含む |
+| refactor-skipped | observation v1、action mask、board、render、24 byte state encoding v1 が規定の値と版契約を満たす | new | unit | red は符号化API未実装のcompile failure。green はchannel、対称写像、24 byte往復・破損拒否、terminal、renderの6 tests。符号化責務は専用関数/APIへ分離済みで追加refactorなし |
 | todo | 任意の合法行動列が不変条件と32 action上限を保ち、任意 byte/action 入力が panic せず、core benchmark を実行できる | new | integration | proptest、cargo-fuzz smoke、Criterion、allocation検査を含む |
 | todo | Python top-level `State` と enum/定数/例外が Rust と同じ ID・遷移を公開し、1ゲームを終局まで進められる | new | integration | PyO3、NumPy、stub、所有権、Maturin developを含む |
 | todo | Python の observation、action mask、対称変換、batch encode が shape/dtype/contiguous/terminal error 契約を満たし wheel でも動く | new | package | wheel install相当 smokeと依存境界監査を含む |
@@ -116,6 +116,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `cargo test -p quartors-core --lib` | passed | checked/unchecked遷移一致の1 test |
 | `cargo test -p quartors-core --test terminal_outcomes` | passed | 10勝利列、属性0/1、非勝利、draw、32 ply、終局拒否、outcome視点の4 tests |
 | `cargo test -p quartors-core --test symmetry` | passed | 8変換 x 16位置、逆変換、SELECT/PLACE actionと合法手写像の3 tests |
+| `cargo test -p quartors-core --test encoding` | passed | observation/action mask、対称写像、state v1、terminal error、renderの6 tests |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | implementation後に実行 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | unit/property/integrationを含む |
 | `cargo test --doc --workspace --locked` | not run | public Rust API docを確認 |

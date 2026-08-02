@@ -8,6 +8,16 @@ pub const ACTION_SIZE: usize = 16;
 pub const BOARD_SIZE: usize = 4;
 /// Maximum number of SELECT and PLACE actions in one game.
 pub const MAX_PLIES: u8 = 32;
+/// Number of scalar values in observation version 1.
+pub const OBSERVATION_SIZE: usize = 10 * ACTION_SIZE;
+/// Current observation encoding version.
+pub const OBSERVATION_VERSION: u16 = 1;
+/// Current action encoding version.
+pub const ACTION_ENCODING_VERSION: u16 = 1;
+/// Current internal state encoding version.
+pub const STATE_ENCODING_VERSION: u16 = 1;
+/// Byte length of an encoded state version 1.
+pub const STATE_ENCODING_SIZE: usize = 24;
 /// Sentinel used for an empty board cell or absent selected piece internally.
 const EMPTY: u8 = u8::MAX;
 const WINNING_LINES: [[usize; 4]; 10] = [
@@ -326,6 +336,62 @@ impl fmt::Display for IllegalAction {
 
 impl Error for IllegalAction {}
 
+/// A terminal state cannot be encoded as an evaluator observation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TerminalState;
+
+impl fmt::Display for TerminalState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("terminal states do not have evaluator observations")
+    }
+}
+
+impl Error for TerminalState {}
+
+/// A state violates an invariant from the rules specification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidState(&'static str);
+
+impl fmt::Display for InvalidState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl Error for InvalidState {}
+
+/// State encoding version 1 could not be decoded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StateDecodeError {
+    /// The byte slice does not have the required fixed length.
+    InvalidLength {
+        /// Actual input length.
+        actual: usize,
+    },
+    /// A field contains an invalid encoded value.
+    InvalidField(&'static str),
+    /// Decoded fields do not form a valid game state.
+    InvalidState(InvalidState),
+}
+
+impl fmt::Display for StateDecodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidLength { actual } => write!(
+                formatter,
+                "state encoding v1 requires {STATE_ENCODING_SIZE} bytes, got {actual}"
+            ),
+            Self::InvalidField(field) => write!(formatter, "invalid state encoding field: {field}"),
+            Self::InvalidState(error) => write!(formatter, "decoded state is invalid: {error}"),
+        }
+    }
+}
+
+impl Error for StateDecodeError {}
+
+/// Fixed-length evaluator observation version 1.
+pub type ObservationV1 = [f32; OBSERVATION_SIZE];
+
 /// An immutable Quarto game state.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct State {
@@ -434,6 +500,13 @@ impl State {
         self.legal_actions().mask()
     }
 
+    /// Return the legal action mask as fixed booleans.
+    #[must_use]
+    pub fn action_mask(&self) -> [bool; ACTION_SIZE] {
+        let mask = self.legal_mask_bits();
+        std::array::from_fn(|index| mask & (1_u16 << index) != 0)
+    }
+
     /// Return all actions legal in the current state.
     #[must_use]
     pub fn legal_actions(&self) -> LegalActions {
@@ -481,6 +554,213 @@ impl State {
         transformed
     }
 
+    /// Return observation version 1 as a fixed-length array.
+    pub fn observation_v1(&self) -> Result<ObservationV1, TerminalState> {
+        let mut observation = [0.0; OBSERVATION_SIZE];
+        encode_observation_v1(self, &mut observation)?;
+        Ok(observation)
+    }
+
+    /// Validate every state invariant fixed by the rules specification.
+    pub fn validate(&self) -> Result<(), InvalidState> {
+        let mut unavailable = 0_u16;
+        let mut placement_count = 0_u8;
+        for piece in self.board {
+            if piece == EMPTY {
+                continue;
+            }
+            if piece >= ACTION_SIZE as u8 {
+                return Err(InvalidState("board contains an invalid piece ID"));
+            }
+            let bit = 1_u16 << piece;
+            if unavailable & bit != 0 {
+                return Err(InvalidState("board contains a duplicate piece"));
+            }
+            unavailable |= bit;
+            placement_count += 1;
+        }
+
+        if self.selected_piece != EMPTY {
+            if self.selected_piece >= ACTION_SIZE as u8 {
+                return Err(InvalidState("selected piece ID is invalid"));
+            }
+            let bit = 1_u16 << self.selected_piece;
+            if unavailable & bit != 0 {
+                return Err(InvalidState("selected piece is already on the board"));
+            }
+            unavailable |= bit;
+        }
+        if self.remaining_mask != !unavailable {
+            return Err(InvalidState(
+                "remaining piece mask does not match the state",
+            ));
+        }
+
+        let winning = has_winning_line(&self.board);
+        match self.outcome {
+            None => {
+                if winning || placement_count == ACTION_SIZE as u8 {
+                    return Err(InvalidState("non-terminal state has a terminal board"));
+                }
+                match self.phase {
+                    Phase::Select if self.selected_piece != EMPTY => {
+                        return Err(InvalidState("SELECT state has a selected piece"));
+                    }
+                    Phase::Place if self.selected_piece == EMPTY => {
+                        return Err(InvalidState("PLACE state has no selected piece"));
+                    }
+                    _ => {}
+                }
+                let expected_ply = 2 * placement_count + u8::from(self.phase == Phase::Place);
+                if self.ply != expected_ply {
+                    return Err(InvalidState("ply does not match board and phase"));
+                }
+            }
+            Some(Outcome::Draw) => {
+                if winning || placement_count != ACTION_SIZE as u8 {
+                    return Err(InvalidState("draw does not have a full non-winning board"));
+                }
+                self.validate_terminal_fields(placement_count)?;
+            }
+            Some(Outcome::P0Win | Outcome::P1Win) => {
+                if !winning {
+                    return Err(InvalidState("win outcome has no winning line"));
+                }
+                self.validate_terminal_fields(placement_count)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_terminal_fields(&self, placement_count: u8) -> Result<(), InvalidState> {
+        if self.selected_piece != EMPTY {
+            return Err(InvalidState("terminal state has a selected piece"));
+        }
+        if self.ply != 2 * placement_count {
+            return Err(InvalidState("terminal ply does not match the board"));
+        }
+        if self.actor != Player::P0 || self.phase != Phase::Select {
+            return Err(InvalidState("terminal internal fields are not canonical"));
+        }
+        Ok(())
+    }
+
+    /// Encode this state using the fixed 24-byte state encoding version 1.
+    #[must_use]
+    pub fn encode_v1(&self) -> [u8; STATE_ENCODING_SIZE] {
+        let mut encoded = [0_u8; STATE_ENCODING_SIZE];
+        encoded[..ACTION_SIZE].copy_from_slice(&self.board);
+        encoded[16..18].copy_from_slice(&self.remaining_mask.to_le_bytes());
+        encoded[18] = self.selected_piece;
+        if self.is_terminal() {
+            encoded[19] = EMPTY;
+            encoded[20] = EMPTY;
+        } else {
+            encoded[19] = self.actor as u8;
+            encoded[20] = self.phase as u8;
+        }
+        encoded[21] = self.ply;
+        encoded[22] = match self.outcome {
+            None => 0,
+            Some(Outcome::Draw) => 1,
+            Some(Outcome::P0Win) => 2,
+            Some(Outcome::P1Win) => 3,
+        };
+        encoded
+    }
+
+    /// Decode and validate a state encoding version 1.
+    pub fn decode_v1(encoded: &[u8]) -> Result<Self, StateDecodeError> {
+        let encoded: &[u8; STATE_ENCODING_SIZE] =
+            encoded
+                .try_into()
+                .map_err(|_| StateDecodeError::InvalidLength {
+                    actual: encoded.len(),
+                })?;
+        if encoded[23] != 0 {
+            return Err(StateDecodeError::InvalidField("reserved byte"));
+        }
+        let outcome = match encoded[22] {
+            0 => None,
+            1 => Some(Outcome::Draw),
+            2 => Some(Outcome::P0Win),
+            3 => Some(Outcome::P1Win),
+            _ => return Err(StateDecodeError::InvalidField("outcome")),
+        };
+        let (actor, phase) = if outcome.is_some() {
+            if encoded[19] != EMPTY || encoded[20] != EMPTY {
+                return Err(StateDecodeError::InvalidField("terminal actor or phase"));
+            }
+            (Player::P0, Phase::Select)
+        } else {
+            let actor = match encoded[19] {
+                0 => Player::P0,
+                1 => Player::P1,
+                _ => return Err(StateDecodeError::InvalidField("actor")),
+            };
+            let phase = match encoded[20] {
+                0 => Phase::Select,
+                1 => Phase::Place,
+                _ => return Err(StateDecodeError::InvalidField("phase")),
+            };
+            (actor, phase)
+        };
+        let mut board = [EMPTY; ACTION_SIZE];
+        board.copy_from_slice(&encoded[..ACTION_SIZE]);
+        let state = Self {
+            board,
+            remaining_mask: u16::from_le_bytes([encoded[16], encoded[17]]),
+            selected_piece: encoded[18],
+            actor,
+            phase,
+            ply: encoded[21],
+            outcome,
+        };
+        state.validate().map_err(StateDecodeError::InvalidState)?;
+        Ok(state)
+    }
+
+    /// Render the board and current turn context for diagnostics.
+    #[must_use]
+    pub fn render(&self) -> String {
+        use std::fmt::Write as _;
+
+        let mut rendered = String::new();
+        for row in self.board.chunks_exact(BOARD_SIZE) {
+            for (column, piece) in row.iter().enumerate() {
+                if column != 0 {
+                    rendered.push(' ');
+                }
+                if *piece == EMPTY {
+                    rendered.push_str("..");
+                } else {
+                    write!(rendered, "{piece:02}").expect("writing to a String cannot fail");
+                }
+            }
+            rendered.push('\n');
+        }
+        write!(
+            rendered,
+            "actor={} phase={} selected={} ply={} outcome={:?}",
+            match self.actor() {
+                Some(Player::P0) => "P0",
+                Some(Player::P1) => "P1",
+                None => "none",
+            },
+            match self.phase() {
+                Some(Phase::Select) => "Select",
+                Some(Phase::Place) => "Place",
+                None => "none",
+            },
+            self.selected_piece()
+                .map_or_else(|| "none".to_owned(), |piece| piece.id().to_string()),
+            self.ply,
+            self.outcome
+        )
+        .expect("writing to a String cannot fail");
+        rendered
+    }
+
     /// Apply an action whose legality has already been checked.
     pub(crate) fn apply_unchecked(&self, action: Action) -> Self {
         let mut next = *self;
@@ -505,10 +785,41 @@ impl State {
                 } else {
                     next.phase = Phase::Select;
                 }
+                if next.outcome.is_some() {
+                    next.actor = Player::P0;
+                    next.phase = Phase::Select;
+                }
             }
         }
         next
     }
+}
+
+/// Encode a non-terminal state into observation version 1.
+pub fn encode_observation_v1(state: &State, out: &mut ObservationV1) -> Result<(), TerminalState> {
+    if state.is_terminal() {
+        return Err(TerminalState);
+    }
+    out.fill(0.0);
+    for (position, piece) in state.board.iter().copied().enumerate() {
+        if piece == EMPTY {
+            continue;
+        }
+        out[position] = 1.0;
+        for attribute in 0..4 {
+            out[(attribute + 1) * ACTION_SIZE + position] = f32::from(piece >> attribute & 1);
+        }
+    }
+    if let Some(selected_piece) = state.selected_piece() {
+        for attribute in 0..4 {
+            let value = f32::from(selected_piece.id() >> attribute & 1);
+            out[(attribute + 5) * ACTION_SIZE..(attribute + 6) * ACTION_SIZE].fill(value);
+        }
+    }
+    if state.phase == Phase::Place {
+        out[9 * ACTION_SIZE..10 * ACTION_SIZE].fill(1.0);
+    }
+    Ok(())
 }
 
 fn has_winning_line(board: &[u8; ACTION_SIZE]) -> bool {
