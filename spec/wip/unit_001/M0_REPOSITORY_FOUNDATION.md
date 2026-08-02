@@ -73,7 +73,7 @@
 | refactor-skipped | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | red は package source 不在による `ModuleNotFoundError`。green では Maturin install、公開 import、distribution version、wheel 内の `_native.pyi` / `py.typed` を確認。追加の構造変更はない |
 | refactor-skipped | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | red は Rust source の末尾空行と Ruff 0.16 が仕様書の code block を整形対象にしたこと。source/test に対象を限定して全 gate を green。追加の構造変更はない |
 | refactor-skipped | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | red は workflow 不在。green では4 jobs と3 OS x 2 Python matrix の YAML 構文、現行 Actions ref、ローカル同等 command、Rust 1.87 MSRV を確認。remote run は repository 未公開のため未実行 |
-| todo | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | リンクと path だけを機械検査する |
+| refactor-skipped | README の4仕様リンク、CONTRIBUTING、bench/fuzz 配置が存在し、参照先が解決できる | new | docs | red は CONTRIBUTING と配置の不在。green では README/CONTRIBUTING の relative links、4仕様、license、開発 commands、配置方針を確認。M1 前に実装可能な benchmark/fuzz harness はないため構造変更なし |
 | todo | 追加・更新した repository-local skills が quartors の混成境界を記述し validator を通る | regression | docs | agentic SDD、docs、Python/Rust boundary、PyPI release |
 
 ## 7. 設計メモ
@@ -125,6 +125,9 @@
 | `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
 | `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
 | GitHub Actions remote run | not run | GitHub remote が未設定のローカル初期化段階のため |
+| README / CONTRIBUTING relative link inspection | passed | 11 relative links の参照先が全て存在 |
+| `cargo bench` | not run | M0 は配置だけを固定し、測定対象となる core API は M1 で実装するため |
+| fuzz smoke | not run | M0 は配置だけを固定し、safe API と state decode target は M1 で実装するため |
 | skill validator | not run | 追加・更新 skill ごとに実行する |
 
 ## 10. 先送り事項
