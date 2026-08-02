@@ -1,5 +1,8 @@
 # Rust
 /target/
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/target/
 
 # Python
 /.python-version.local

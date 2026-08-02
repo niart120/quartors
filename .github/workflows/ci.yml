@@ -74,6 +74,28 @@ jobs:
       - name: Check workspace at MSRV
         run: cargo check --workspace --all-targets --all-features --locked
 
+  rust-fuzz:
+    name: Rust core fuzz smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+
+      - name: Fuzz state decoding
+        run: cargo +nightly fuzz run state_decode -- -runs=10000
+
+      - name: Fuzz safe action application
+        run: cargo +nightly fuzz run safe_actions -- -runs=10000
+
   python-static:
     name: Python static checks
     runs-on: ubuntu-latest
