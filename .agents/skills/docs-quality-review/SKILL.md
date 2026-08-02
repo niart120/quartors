@@ -40,4 +40,3 @@ description: "この repo の README、CONTRIBUTING、spec、Rust rustdoc、Pyth
 6. 確認した対象、command、未実行理由、残る不一致を報告する。
 
 repo-local skill を変更した場合は、対象 skill ごとに skill validator を実行する。
-

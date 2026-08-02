@@ -123,9 +123,11 @@
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | workspace の宣言 MSRV で全6 crate を確認 |
 | `uv run maturin develop --locked` | passed | CPython 3.13.5 へ editable native package を install |
 | `uv run python -m pytest tests/python` | passed | CPython 3.13.5、1 passed |
+| `uv run --isolated --python 3.14 python -m pytest tests/python` | passed | CPython 3.14.6、1 passed |
+| `uv run --isolated --python 3.14 maturin build --locked` | passed | CPython 3.14 Windows wheel を生成 |
 | GitHub Actions remote run | not run | GitHub remote が未設定のローカル初期化段階のため |
 | README / CONTRIBUTING relative link inspection | passed | README、CONTRIBUTING、bench/fuzz README の相対リンク参照先が全て存在 |
-| placeholder search | passed | README、CONTRIBUTING、bench/fuzz README、unit_001 に `TODO`、`TBD`、`xxx`、`XXX` はない |
+| placeholder search | passed | README、CONTRIBUTING、bench/fuzz README、unit_001 に仮テキスト用の予約語はない |
 | `cargo bench` | not run | M0 は配置だけを固定し、測定対象となる core API は M1 で実装するため |
 | fuzz smoke | not run | M0 は配置だけを固定し、safe API と state decode target は M1 で実装するため |
 | skill validator | passed | repository-local 17 skills を `quick_validate.py` で検査し、17/17 valid |

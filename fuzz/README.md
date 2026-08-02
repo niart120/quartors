@@ -9,4 +9,3 @@
 - dataset header と record の読み出し
 
 fuzz target は通常の Cargo workspace member に含めず、対応する core/data test と同じ不変条件を検査します。target を変更した作業では、使用した toolchain、実行時間、corpus、crash の有無を work unit に記録します。
-

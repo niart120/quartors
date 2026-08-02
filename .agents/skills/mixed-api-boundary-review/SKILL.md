@@ -43,4 +43,3 @@ uv run maturin build --locked
 ```
 
 未実行 gate は理由を記録し、狭い test だけで package 全体の互換性を確認済みにしない。
-

@@ -33,4 +33,3 @@ local `twine upload` や手元の credential で停止条件を迂回しない�
 4. PyPI の version、files、checksums、yanked 状態を確認する。
 5. clean environment の別 consumer で `quartors._native` を直接使わず smoke test を実行する。
 6. tag、GitHub Release、workflow run、PyPI URL、consumer result、残る platform gap を報告する。
-

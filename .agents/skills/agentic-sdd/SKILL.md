@@ -47,4 +47,3 @@ Agentic SDD bootstrap:
 - release: M7 の runbook と `pypi-release`。現在の turn の明示承認なしに公開しない。
 
 未選択の work unit、強化学習モデル、外部 framework 接続を同じ変更へ混ぜない。
-
