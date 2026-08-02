@@ -1,0 +1,14 @@
+[package]
+name = "quartors-core"
+description = "Quarto game rules, state transitions, observations, and symmetries."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+

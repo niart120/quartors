@@ -837,7 +837,7 @@ NumPy shape までは標準型検査だけで完全には保証できないた�
 
 ### 10.8 Python build 設定
 
-build backend は Maturin とし、mixed Rust/Python package を構成する。初期基準は CPython 3.11 以上とする。
+build backend は Maturin とし、mixed Rust/Python package を構成する。初期基準は CPython 3.13 以上とする。
 
 ```toml
 [build-system]
@@ -846,7 +846,7 @@ build-backend = "maturin"
 
 [project]
 name = "quartors"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 
 [tool.maturin]
 manifest-path = "bindings/quartors-python/Cargo.toml"

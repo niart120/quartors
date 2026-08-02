@@ -1,0 +1,19 @@
+[package]
+name = "quartors-selfplay"
+description = "Self-play scheduling and training sample generation for quartors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+quartors-core.workspace = true
+quartors-data.workspace = true
+quartors-search.workspace = true
+
+[lints]
+workspace = true
+

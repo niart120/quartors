@@ -69,7 +69,7 @@
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| red | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | 2026-08-03: root `Cargo.toml` 不在により期待どおり失敗。`quartors-core` の graph に PyO3 がないことを含む |
+| refactor-skipped | `cargo metadata` が固定名の6 crate と意図した依存方向を返し、全 workspace crate が build/test できる | new | package | red は root manifest 不在。green では6 members、仕様どおりの path dependencies、core の依存なし、全 crate build/test を確認。追加の構造変更はない |
 | todo | install 済み mixed package を `import quartors` すると版 `0.1.0` と型情報 marker を利用できる | new | integration | `quartors._native` を実装詳細に保つ |
 | todo | repository の Rust/Python formatter、linter、type checker、test が同じローカル設定で成功する | regression | package | swbt 固有設定を除く |
 | todo | CI が Rust gate と Python 3.13/3.14 の native package smoke を主要3 OSで実行する | new | package | workflow 構文とローカル command を照合する |
@@ -103,9 +103,10 @@
 
 | command | result | notes |
 |---|---|---|
-| `cargo metadata --format-version 1` | failed as expected | root `Cargo.toml` 不在を red として確認した |
-| `cargo build --workspace --all-features` | not run | workspace 作成後に実行する |
-| `cargo test --workspace --all-targets --all-features` | not run | workspace 作成後に実行する |
+| `cargo metadata --format-version 1` | passed | 6 workspace members と循環のない resolve graph を確認した。初回だけ crates.io 取得に外部 network を使用 |
+| `cargo tree -p quartors-core --locked` | passed | 出力は `quartors-core v0.1.0` のみで PyO3 を含まない |
+| `cargo build --workspace --all-features --locked` | passed | 6 crate の dev build 成功 |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | 6 crate、0 tests、全て成功。M0 は skeleton のため unit test なし |
 | `cargo fmt --all -- --check` | not run | Rust source 作成後に実行する |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | not run | Rust source 作成後に実行する |
 | `uv lock --check` | not run | pyproject 更新と lock 作成後に実行する |
