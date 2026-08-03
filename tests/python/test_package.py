@@ -52,7 +52,7 @@ def test_public_package_exposes_complete_m6_surface_and_build_information() -> N
     assert build.target_arch
     assert build.target_os
     with pytest.raises(FrozenInstanceError):
-        build.package_version = "modified"
+        type(build).__setattr__(build, "package_version", "modified")
 
 
 def test_responsibility_modules_preserve_top_level_identity_and_module_metadata() -> None:
