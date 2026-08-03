@@ -69,7 +69,7 @@
 | refactor-done | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | red は changelog/verifier 不在。green は release wheel、拡張 sdist、sdist-only release rebuild。相対出力先を絶対化し検証器を自己完結化 |
 | refactor-skipped | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | red は workflow/runbook/version guard 不在で3件失敗。green は6 wheel matrix、sdist/extras/checksum/provenance、OIDC publish、版 guard。追加の構造変更なし |
 | refactor-done | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | red はdata/Python transfer benchmark、baseline、Miri/license CI不在。green は対象追加と実測。Miriはproperty/fuzzと固定入力を分離し、dataの未対応Windows OS I/Oを除外 |
-| green | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | README stale state を red で検出。local gate green。remote matrix/fuzz確認後にcompleteへ移動する |
+| refactor-skipped | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | README stale state を red で検出。local gate と GitHub CI 12ジョブが green。検証記録の更新だけで、追加の構造変更なし |
 
 ## 7. 設計メモ
 
@@ -87,14 +87,14 @@
 | `.github/workflows/` | modify / new | CI の M7 gate と release artifact/publish workflow |
 | `README.md`, `CHANGELOG.md`, `spec/publishing.md` | modify / new | 利用例、変更履歴、公開 runbook |
 | `benches/` と対象 crate benchmark | modify | baseline と不足測定面 |
-| `spec/wip/unit_015/` | new | scope、TDD、検証証拠 |
+| `spec/complete/unit_015/` | new | scope、TDD、検証証拠 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| target tests per TDD item | not run | red/green を項目ごとに記録する |
-| Rust/Python/package/release gates | not run | final self-review で集約する |
+| target tests per TDD item | passed | 各項目の red/green と refactor 判断を本表に記録済み |
+| Rust/Python/package/release gates | passed | local gate と GitHub CI の結果を本表に集約済み |
 | production tag / PyPI publish | not run | current-turn explicit approval がないため stop condition |
 | `uv run python -m pytest tests/release/test_consumer_contract.py -q` | red | consumer fixture 不在により契約どおり6件失敗、README example 1件は成功 |
 | `uv run python -m pytest tests/release/test_consumer_contract.py consumer-smoke/tests -q` | passed | 8 tests、公開 API acceptance を含む |
@@ -140,7 +140,8 @@
 | `uv run python -m pytest` | passed | Python 34 tests、release contract 19 tests、計53 tests |
 | final release wheel/sdist/artifact verifier | passed | release build、sdist-only rebuild、metadata/license/SBOM/fixture |
 | final `uv run python tests/python/verify_wheel.py` | passed | clean venv 34 tests、M6 smokes、独立M7 acceptance |
-| agentic-self-review | passed | scope/API/crate graph/docs/local gatesを照合。product API、data/observation/action version変更なし。remote CIとproduction公開だけを未検証として分離 |
+| GitHub CI run 30804655463 | passed | PR #22。Rust stable/MSRV、Miri、fuzz、dependency licenses、Python static、3 OS × Python 3.13/3.14 の計12ジョブ成功 |
+| agentic-self-review | passed | scope/API/crate graph/docs/local/remote gatesを照合。product API、data/observation/action version変更なし。production公開だけを未実行として分離 |
 
 ## 10. 先送り事項
 
