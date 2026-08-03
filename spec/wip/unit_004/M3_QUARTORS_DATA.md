@@ -114,6 +114,7 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | isolated CPython 3.13 wheel data smoke | passed | top-level Dataset/SampleBatch、deep validation、shape/dtype/read-only/policyをfixtureで確認 |
 | `cargo test -p quartors-data` | passed | sample 3件、format v1 codec 4件 |
 | `cargo clippy -p quartors-data --all-targets -- -D warnings` | passed | 最初のRust cycle |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | self-reviewで検出した未対応let-chainを修正後、宣言MSRVで全target成功 |
 
 ## 10. 先送り事項
 

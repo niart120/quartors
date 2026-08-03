@@ -403,14 +403,14 @@ impl Dataset {
                 self.manifest.sample_count
             )));
         }
-        if let Some(game_ids) = game_ids
-            && game_ids.len() as u64 != self.manifest.game_count
-        {
-            return Err(DatasetError::Corrupt(format!(
-                "manifest game count {} differs from record total {}",
-                self.manifest.game_count,
-                game_ids.len()
-            )));
+        if let Some(game_ids) = game_ids {
+            if game_ids.len() as u64 != self.manifest.game_count {
+                return Err(DatasetError::Corrupt(format!(
+                    "manifest game count {} differs from record total {}",
+                    self.manifest.game_count,
+                    game_ids.len()
+                )));
+            }
         }
         Ok(())
     }
