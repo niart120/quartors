@@ -68,7 +68,7 @@
 | refactor-skipped | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | red は fixture 不在で6件失敗。green は独立 fixture、README example、wheel-only clean venv acceptance。既存 M6 verifierへ接続し、追加の構造変更なし |
 | refactor-done | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | red は changelog/verifier 不在。green は release wheel、拡張 sdist、sdist-only release rebuild。相対出力先を絶対化し検証器を自己完結化 |
 | refactor-skipped | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | red は workflow/runbook/version guard 不在で3件失敗。green は6 wheel matrix、sdist/extras/checksum/provenance、OIDC publish、版 guard。追加の構造変更なし |
-| todo | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | benchmark は非 blocking baseline |
+| refactor-done | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | red はdata/Python transfer benchmark、baseline、Miri/license CI不在。green は対象追加と実測。Miriはproperty/fuzzと固定入力を分離し、dataの未対応Windows OS I/Oを除外 |
 | todo | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | production publish は stop condition として区別する |
 
 ## 7. 設計メモ
@@ -116,6 +116,15 @@
 | `uv run python scripts/check_release_version.py --tag v0.1.0 --print-version` | passed | Python/Cargo/Cargo.lock と candidate tag が0.1.0で一致 |
 | workflow YAML parse | passed | `ci.yml` と `release.yml` を PyYAML safe loader で構文解析 |
 | docs-quality-review | passed | runbook、workflow、roadmap、metadata の environment/tag/artifact/未公開境界を照合。relative links に不一致なし |
+| `uv run python -m pytest tests/release/test_quality_evidence_contract.py -q` | red / passed | red は benchmark/policy/CI 不在で3件失敗。green は data/Python transfer、baseline/license、Miri/cargo-deny CI の3 tests |
+| `cargo clippy -p quartors-data --all-targets --all-features --locked -- -D warnings` | passed | data benchmarkを含む |
+| `cargo test -p quartors-data --all-targets --all-features --locked` | passed | unit/integration 18件と data benchmark harness |
+| core selected Miri tests | passed | encoding/state/transitions/outcomes 16件、`-Zmiri-disable-isolation` |
+| data selected Miri tests | passed | format v1 unit 4件と TrainingSample 3件、OS file I/OはWindows Miri未対応のため通常testへ分離 |
+| `cargo +nightly fuzz run state_decode -- -runs=10000` | not run locally | target compile成功後、Windows LLVM sanitizer runtime不在で`STATUS_DLL_NOT_FOUND`。Ubuntu CI `Rust core fuzz smoke`で実行する |
+| `C:/tmp/quartors-cargo-deny/bin/cargo-deny.exe check licenses` | passed | cargo-deny 0.19.7、`licenses ok` |
+| 4 Criterion bench targets | passed | core/search/selfplay/data。実測値と条件は`benches/baseline-0.1.0.md` |
+| `uv run python benches/python_transfer.py --rows 32 --iterations 10000` | passed | 32 rows、664,872 calls/s、13,330.7 MiB/s。model inferenceは測定外 |
 
 ## 10. 先送り事項
 

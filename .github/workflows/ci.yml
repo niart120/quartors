@@ -84,6 +84,43 @@ jobs:
       - name: Check workspace at MSRV
         run: cargo check --workspace --all-targets --all-features --locked
 
+  rust-miri:
+    name: Rust core/data Miri
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up nightly Rust and Miri
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: nightly
+          components: miri
+
+      - name: Run Miri on core and data
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+        run: |
+          cargo +nightly miri test -p quartors-core \
+            --test encoding --test state_basics --test state_transitions --test terminal_outcomes \
+            --locked
+          cargo +nightly miri test -p quartors-data --lib --test training_sample --locked
+
+  dependency-policy:
+    name: Rust dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check dependency licenses
+        uses: EmbarkStudios/cargo-deny-action@0105f7c440bc8084c17cad47fe92e63049519458 # v2.0.18
+        with:
+          command: check licenses
+          arguments: --all-features
+
   rust-fuzz:
     name: Rust core fuzz smoke
     runs-on: ubuntu-latest
