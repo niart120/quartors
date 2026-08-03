@@ -72,7 +72,7 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | `TrainingSample` と format v1 codec が state、visits、IDs、final outcome を112 byteで往復し、未知版・不正header/record/reservedを分類して拒否する | new / edge | unit | 最初の Rust cycle |
+| refactor-skipped | `TrainingSample` と format v1 codec が state、visits、IDs、final outcome を112 byteで往復し、未知版・不正header/record/reservedを分類して拒否する | new / edge | unit | red は公開 sample API 欠落の compile failure。green は sample 3件、codec 4件。codec offset は専用moduleに閉じており追加refactorなし |
 | todo | dataset writer/reader が1件、shard境界直前/直後、複数shardを保存順で往復し、close前・空・既存pathを完成扱いにしない | new / edge | integration | atomic finalization と manifest count |
 | todo | shallow/deep validation がchecksum、1 byte破損、truncation、unknown version、incomplete、非合法visit、状態不変条件を区別して検出する | edge / regression | integration | corruption taxonomyを固定 |
 | todo | checked-in format v1 fixture をRustで読み、同一論理sample、件数、checksumを後方互換契約として固定する | regression | integration | fixture bytesを保存 |
@@ -112,6 +112,8 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | `uv run python -m pytest -p no:cacheprovider tests/python` | not run | Python behavior gate |
 | `uv run maturin build --release --locked` | not run | wheel gate |
 | isolated wheel fixture smoke | not run | top-level consumer contract |
+| `cargo test -p quartors-data` | passed | sample 3件、format v1 codec 4件 |
+| `cargo clippy -p quartors-data --all-targets -- -D warnings` | passed | 最初のRust cycle |
 
 ## 10. 先送り事項
 
