@@ -190,10 +190,10 @@ jobs:
         run: uv sync --locked --dev --no-install-project
 
       - name: Install the native package in the test environment
-        run: uv run maturin develop --locked
+        run: uv run --no-sync maturin develop --locked
 
       - name: Test the public Python package
-        run: uv run python -m pytest tests/python
+        run: uv run --no-sync python -m pytest tests/python
 
       - name: Build wheel
-        run: uv run maturin build --locked
+        run: uv run --no-sync maturin build --locked
