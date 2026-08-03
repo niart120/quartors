@@ -82,13 +82,13 @@ quartors/
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── lib.rs
-│   │       ├── batch.rs
-│   │       ├── error.rs
-│   │       ├── manifest.rs
-│   │       ├── reader.rs
+│   │       ├── format_v1.rs
 │   │       ├── sample.rs
-│   │       ├── shard.rs
-│   │       └── writer.rs
+│   │       └── storage/
+│   │           ├── mod.rs
+│   │           ├── batch.rs
+│   │           ├── reader.rs
+│   │           └── writer.rs
 │   │
 │   ├── quartors-selfplay/
 │   │   ├── Cargo.toml
