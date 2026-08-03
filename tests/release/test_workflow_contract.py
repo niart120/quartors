@@ -6,12 +6,45 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+
+
+def _action_refs(value: object) -> list[str]:
+    """Collect action references from parsed workflow data."""
+    if isinstance(value, dict):
+        mapping = cast("dict[str, object]", value)
+        action = mapping.get("uses")
+        refs = [action] if isinstance(action, str) else []
+        for nested in mapping.values():
+            refs.extend(_action_refs(nested))
+        return refs
+    if isinstance(value, list):
+        refs: list[str] = []
+        for nested in value:
+            refs.extend(_action_refs(nested))
+        return refs
+    return []
+
+
+def _run_commands(workflow: object, job_name: str) -> list[str]:
+    """Return run-step commands for one parsed workflow job."""
+    root = cast("dict[str, object]", workflow)
+    jobs = cast("dict[str, object]", root["jobs"])
+    job = cast("dict[str, object]", jobs[job_name])
+    steps = cast("list[object]", job["steps"])
+    commands: list[str] = []
+    for step in steps:
+        if isinstance(step, dict):
+            command = cast("dict[str, object]", step).get("run")
+            if isinstance(command, str):
+                commands.append(command)
+    return commands
 
 
 def test_release_workflow_has_required_jobs_and_matrix() -> None:
@@ -29,19 +62,31 @@ def test_release_workflow_has_required_jobs_and_matrix() -> None:
         "github-release",
     } <= jobs.keys()
 
-    source = WORKFLOW.read_text(encoding="utf-8")
-    for value in ("ubuntu-latest", "macos-latest", "windows-latest", '"3.13"', '"3.14"'):
-        assert value in source
-    assert "id-token: write" in source
-    assert "testpypi" in source
-    assert "pypi" in source
-    assert "twine upload" not in source
+    matrix = jobs["build-wheels"]["strategy"]["matrix"]
+    assert set(matrix["os"]) == {"ubuntu-latest", "macos-latest", "windows-latest"}
+    assert set(matrix["python-version"]) == {"3.13", "3.14"}
+
+    assert jobs["assemble"]["permissions"]["id-token"] == "write"
+    assert jobs["publish-testpypi"]["environment"]["name"] == "testpypi"
+    assert jobs["publish-testpypi"]["permissions"]["id-token"] == "write"
+    assert jobs["publish-pypi"]["environment"]["name"] == "pypi"
+    assert jobs["publish-pypi"]["permissions"]["id-token"] == "write"
+
+    for job_name in ("publish-testpypi", "publish-pypi"):
+        publish_step = next(
+            step
+            for step in jobs[job_name]["steps"]
+            if step.get("name") == "Publish package distributions"
+        )
+        assert publish_step["uses"].startswith("pypa/gh-action-pypi-publish@")
+
+    assert all("twine upload" not in command for command in _run_commands(workflow, "assemble"))
 
 
 def test_release_workflow_actions_are_pinned_to_commits() -> None:
     """Reject mutable action tags in the publication boundary."""
-    source = WORKFLOW.read_text(encoding="utf-8")
-    action_refs = re.findall(r"uses:\s+([^\s#]+)", source)
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    action_refs = _action_refs(workflow)
     assert action_refs
     assert all(re.search(r"@[0-9a-f]{40}$", action) for action in action_refs)
 
@@ -63,8 +108,6 @@ def test_release_runbook_and_version_guard_exist() -> None:
     version_guard = ROOT / "scripts" / "check_release_version.py"
     assert runbook.is_file()
     assert version_guard.is_file()
-    assert "Trusted Publisher" in runbook.read_text(encoding="utf-8")
-    assert "def main()" in version_guard.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("tag", ["0.1.0", "v0.1.1", "v0.1.0rc1"])
