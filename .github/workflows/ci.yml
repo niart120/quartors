@@ -36,6 +36,11 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
 
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Check workspace metadata
         run: cargo metadata --locked --format-version 1 --no-deps
 
@@ -71,6 +76,11 @@ jobs:
         with:
           toolchain: "1.87.0"
 
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Check workspace at MSRV
         run: cargo check --workspace --all-targets --all-features --locked
 
@@ -87,7 +97,22 @@ jobs:
         with:
           toolchain: nightly
 
+      - name: Restore Rust and cargo-fuzz cache
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+        with:
+          cache-all-crates: "true"
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Restore cargo-fuzz binary
+        id: cargo-fuzz-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ runner.os }}-${{ runner.arch }}-0.13.2
+
       - name: Install cargo-fuzz
+        if: steps.cargo-fuzz-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-fuzz --locked --version 0.13.2
 
       - name: Fuzz state decoding
@@ -103,11 +128,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
-        with:
-          toolchain: stable
 
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -125,13 +145,13 @@ jobs:
         run: uv sync --locked --dev --no-install-project
 
       - name: Check Python formatting
-        run: uv run ruff format --check .
+        run: uv run --no-sync ruff format --check .
 
       - name: Lint Python
-        run: uv run ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Type-check Python
-        run: uv run ty check --no-progress
+        run: uv run --no-sync ty check --no-progress
 
   python-package:
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
@@ -151,10 +171,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
         with:
-          toolchain: stable
+          key: python-${{ matrix.python-version }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
