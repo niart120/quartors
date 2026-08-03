@@ -1,9 +1,17 @@
 //! Self-play scheduling and training sample generation for quartors.
 
-use std::{error::Error, fmt};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+    mpsc,
+};
+use std::{error::Error, fmt, thread};
 
-use quartors_core::MAX_PLIES;
-use quartors_search::MctsConfig;
+use quartors_core::{MAX_PLIES, Outcome, Player, State};
+use quartors_data::{SampleError, TrainingSample};
+use quartors_search::{
+    ActionSelectionError, BatchEvaluator, Mcts, MctsConfig, RootNoise, RootNoiseError, SearchError,
+};
 
 const DEFAULT_MAX_BUFFERED_SAMPLES: usize = 65_536;
 
@@ -254,6 +262,302 @@ impl fmt::Display for ConfigError {
 }
 
 impl Error for ConfigError {}
+
+/// Aggregate counters for one completed self-play run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelfPlaySummary {
+    games_completed: u64,
+    samples_generated: usize,
+    p0_wins: u64,
+    p1_wins: u64,
+    draws: u64,
+    average_plies: f32,
+}
+
+impl SelfPlaySummary {
+    /// Return the number of terminal games.
+    #[must_use]
+    pub const fn games_completed(self) -> u64 {
+        self.games_completed
+    }
+
+    /// Return the number of finalized training positions.
+    #[must_use]
+    pub const fn samples_generated(self) -> usize {
+        self.samples_generated
+    }
+
+    /// Return games won by player zero.
+    #[must_use]
+    pub const fn p0_wins(self) -> u64 {
+        self.p0_wins
+    }
+
+    /// Return games won by player one.
+    #[must_use]
+    pub const fn p1_wins(self) -> u64 {
+        self.p1_wins
+    }
+
+    /// Return drawn games.
+    #[must_use]
+    pub const fn draws(self) -> u64 {
+        self.draws
+    }
+
+    /// Return the arithmetic mean terminal ply.
+    #[must_use]
+    pub const fn average_plies(self) -> f32 {
+        self.average_plies
+    }
+}
+
+/// In-memory output of a blocking self-play run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelfPlayOutput {
+    samples: Vec<TrainingSample>,
+    summary: SelfPlaySummary,
+}
+
+impl SelfPlayOutput {
+    /// Borrow finalized samples in game-ID and trajectory order.
+    #[must_use]
+    pub fn samples(&self) -> &[TrainingSample] {
+        &self.samples
+    }
+
+    /// Consume the output and return finalized samples.
+    #[must_use]
+    pub fn into_samples(self) -> Vec<TrainingSample> {
+        self.samples
+    }
+
+    /// Return aggregate run counters.
+    #[must_use]
+    pub const fn summary(&self) -> SelfPlaySummary {
+        self.summary
+    }
+}
+
+/// Blocking self-play could not complete without violating a contract.
+#[derive(Debug)]
+pub enum SelfPlayError {
+    /// Root-noise settings could not be constructed.
+    RootNoise(RootNoiseError),
+    /// MCTS failed for one game position.
+    Search(SearchError),
+    /// Temperature action selection failed.
+    ActionSelection(ActionSelectionError),
+    /// A generated sample violated the data contract.
+    Sample(SampleError),
+    /// Search returned an action rejected by the corresponding game state.
+    InvalidSearchAction,
+    /// A scoped game worker panicked.
+    WorkerPanicked,
+    /// A bounded counter exceeded its representation.
+    CounterOverflow,
+}
+
+impl fmt::Display for SelfPlayError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RootNoise(error) => write!(formatter, "invalid root noise: {error}"),
+            Self::Search(error) => write!(formatter, "self-play search failed: {error}"),
+            Self::ActionSelection(error) => {
+                write!(formatter, "self-play action selection failed: {error}")
+            }
+            Self::Sample(error) => write!(formatter, "generated sample is invalid: {error}"),
+            Self::InvalidSearchAction => {
+                formatter.write_str("search selected an action rejected by the game state")
+            }
+            Self::WorkerPanicked => formatter.write_str("self-play game worker panicked"),
+            Self::CounterOverflow => formatter.write_str("self-play counter overflowed"),
+        }
+    }
+}
+
+impl Error for SelfPlayError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::RootNoise(error) => Some(error),
+            Self::Search(error) => Some(error),
+            Self::ActionSelection(error) => Some(error),
+            Self::Sample(error) => Some(error),
+            Self::InvalidSearchAction | Self::WorkerPanicked | Self::CounterOverflow => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingSample {
+    state: State,
+    visit_counts: [u32; 16],
+}
+
+#[derive(Debug)]
+struct GameResult {
+    game_id: u64,
+    outcome: Outcome,
+    terminal_ply: u8,
+    samples: Vec<TrainingSample>,
+}
+
+/// Run all configured games with a Rust evaluator and return their training samples.
+///
+/// Games are distributed across at most `concurrent_games` scoped workers. Per-game random
+/// streams depend only on the base seed and game ID, and returned samples are sorted by game ID.
+///
+/// # Errors
+///
+/// Returns [`SelfPlayError`] when search, action selection, sample finalization, or a worker fails.
+pub fn run_blocking<E>(
+    config: SelfPlayConfig,
+    evaluator: E,
+) -> Result<SelfPlayOutput, SelfPlayError>
+where
+    E: BatchEvaluator + Clone + Send,
+{
+    let next_game = Arc::new(AtomicU64::new(0));
+    let (sender, receiver) = mpsc::channel();
+    let available_workers = thread::available_parallelism().map_or(1, usize::from);
+    let worker_count = config.concurrent_games().min(available_workers);
+
+    thread::scope(|scope| -> Result<(), SelfPlayError> {
+        let mut workers = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            let next_game = Arc::clone(&next_game);
+            let sender = sender.clone();
+            let evaluator = evaluator.clone();
+            workers.push(scope.spawn(move || {
+                loop {
+                    let game_id = next_game.fetch_add(1, Ordering::Relaxed);
+                    if game_id >= config.games() {
+                        break;
+                    }
+                    let result = run_one_game(config, evaluator.clone(), game_id);
+                    let failed = result.is_err();
+                    if sender.send(result).is_err() || failed {
+                        break;
+                    }
+                }
+            }));
+        }
+        drop(sender);
+        for worker in workers {
+            worker.join().map_err(|_| SelfPlayError::WorkerPanicked)?;
+        }
+        Ok(())
+    })?;
+
+    let mut games = receiver
+        .into_iter()
+        .collect::<Result<Vec<_>, SelfPlayError>>()?;
+    games.sort_unstable_by_key(|game| game.game_id);
+    if games.len() != usize::try_from(config.games()).map_err(|_| SelfPlayError::CounterOverflow)? {
+        return Err(SelfPlayError::WorkerPanicked);
+    }
+    build_output(games)
+}
+
+fn run_one_game<E>(
+    config: SelfPlayConfig,
+    evaluator: E,
+    game_id: u64,
+) -> Result<GameResult, SelfPlayError>
+where
+    E: BatchEvaluator,
+{
+    let seed = game_seed(config.seed(), game_id);
+    let root_noise = RootNoise::new(config.dirichlet_alpha(), config.root_noise_fraction())
+        .map_err(SelfPlayError::RootNoise)?;
+    let mut mcts = Mcts::new(config.mcts(), evaluator);
+    let mut state = State::initial(Player::P0);
+    let mut pending = Vec::with_capacity(usize::from(MAX_PLIES));
+
+    while state.outcome().is_none() {
+        let ply = state.ply();
+        let search_seed = stream_seed(seed, ply, 0);
+        let result = mcts
+            .search_with_root_noise(state, search_seed, root_noise)
+            .map_err(SelfPlayError::Search)?;
+        pending.push(PendingSample {
+            state,
+            visit_counts: *result.visit_counts(),
+        });
+        let action = result
+            .select_action(config.temperature_for_ply(ply), stream_seed(seed, ply, 1))
+            .map_err(SelfPlayError::ActionSelection)?;
+        state = state
+            .apply(action)
+            .map_err(|_| SelfPlayError::InvalidSearchAction)?;
+    }
+
+    let outcome = state.outcome().ok_or(SelfPlayError::InvalidSearchAction)?;
+    let samples = pending
+        .into_iter()
+        .map(|sample| {
+            TrainingSample::new(
+                sample.state,
+                sample.visit_counts,
+                game_id,
+                config.model_version(),
+                outcome,
+            )
+            .map_err(SelfPlayError::Sample)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(GameResult {
+        game_id,
+        outcome,
+        terminal_ply: state.ply(),
+        samples,
+    })
+}
+
+fn build_output(games: Vec<GameResult>) -> Result<SelfPlayOutput, SelfPlayError> {
+    let games_completed = u64::try_from(games.len()).map_err(|_| SelfPlayError::CounterOverflow)?;
+    let mut p0_wins = 0_u64;
+    let mut p1_wins = 0_u64;
+    let mut draws = 0_u64;
+    let mut total_plies = 0_u64;
+    let samples_generated = games.iter().map(|game| game.samples.len()).sum();
+    let mut samples = Vec::with_capacity(samples_generated);
+
+    for game in games {
+        match game.outcome {
+            Outcome::P0Win => p0_wins += 1,
+            Outcome::P1Win => p1_wins += 1,
+            Outcome::Draw => draws += 1,
+        }
+        total_plies += u64::from(game.terminal_ply);
+        samples.extend(game.samples);
+    }
+    Ok(SelfPlayOutput {
+        samples,
+        summary: SelfPlaySummary {
+            games_completed,
+            samples_generated,
+            p0_wins,
+            p1_wins,
+            draws,
+            average_plies: total_plies as f32 / games_completed as f32,
+        },
+    })
+}
+
+fn game_seed(base_seed: u64, game_id: u64) -> u64 {
+    mix_seed(base_seed ^ game_id.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+}
+
+fn stream_seed(game_seed: u64, ply: u8, stream: u64) -> u64 {
+    mix_seed(game_seed ^ u64::from(ply).wrapping_mul(2) ^ stream)
+}
+
+fn mix_seed(mut value: u64) -> u64 {
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
 
 #[cfg(test)]
 mod tests {
