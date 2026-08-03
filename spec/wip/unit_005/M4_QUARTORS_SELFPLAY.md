@@ -80,7 +80,7 @@
 | refactor-skipped | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | red は duplicate/unknown batch variant 欠落。green は protocol/value error と訂正 submit 1 test。全行の事前検証と mutation が分離済みで追加 refactor なし |
 | refactor-skipped | active game へ最大32 sample を予約し、buffer 上限で新規 game を停止して drain 後に再開し、最後の sample を全回収できる | edge | integration | 20 games、concurrency 2、buffer 64で停止・上限・再開・完走を1 testで確認。予約式が単一箇所に閉じており追加 refactor なし |
 | refactor-done | Python external session が readonly/C-contiguous の NumPy batch を返し、dummy model で top-level API のみから完走する | new / package | package | red は top-level `SelfPlayConfig` 欠落。green は config、batch/完走、shape/dtype/value error の3 tests。float32/64をPython境界で一括C-contiguous変換し、session lockとoutstanding行数をwrapperへ集約 |
-| todo | Python `DatasetWriter.append()` と `selfplay_to_dataset()` が sample を保存し、blocking 呼出中に GIL を解放する | new / package | package | wheel smoke と並行 smoke を含む |
+| refactor-done | Python `DatasetWriter.append()` と `selfplay_to_dataset()` が sample を保存し、blocking 呼出中に GIL を解放する | new / package | package | red は top-level API 欠落。green は append/reopen、異常context incomplete、blocking/GILの3件。writerの所有権をnative `Option`、context確定判断をPythonへ分離 |
 
 ## 7. 設計メモ
 
@@ -126,6 +126,7 @@
 | `uv run maturin develop --locked` | passed | CPython 3.13へM4 external session bindingをeditable install |
 | `uv run python -m pytest tests/python/test_selfplay.py` | passed | config、NumPy batch/完走、inference errorの3件 |
 | `uv run ruff check ...` / `uv run ty check --no-progress` | passed | Python公開型とstubを含む対象静的gate |
+| `uv run python -m pytest tests/python/test_selfplay.py` | passed | DatasetWriter/blocking/GILを加えた計6件 |
 
 ## 10. 先送り事項
 

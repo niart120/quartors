@@ -157,6 +157,12 @@ class _Dataset:
     def read_batches(self, batch_size: int) -> list[_SampleBatch]: ...
     def validate(self, *, deep: bool = False) -> None: ...
 
+class _DatasetWriter:
+    @staticmethod
+    def create(path: str, shard_samples: int, metadata_json: str) -> _DatasetWriter: ...
+    def append(self, batch: _SampleBatch) -> None: ...
+    def close(self) -> None: ...
+
 def transform_action(action: object, phase: int, symmetry: int) -> int: ...
 def encode_states(
     states: list[_State],
@@ -190,3 +196,23 @@ def search(
     dirichlet_alpha: float = 0.3,
     root_noise_fraction: float = 0.25,
 ) -> _SearchResult: ...
+def selfplay_to_dataset(
+    output_path: str,
+    games: int,
+    concurrent_games: int,
+    simulations: int,
+    c_puct: float,
+    max_nodes: int | None,
+    temperature: float,
+    temperature_until_ply: int,
+    dirichlet_alpha: float,
+    root_noise_fraction: float,
+    seed: int,
+    model_version: int,
+    max_buffered_samples: int,
+    evaluator_kind: int,
+    rollouts_per_leaf: int,
+    rollout_limit: int,
+    shard_samples: int,
+    metadata_json: str,
+) -> _SelfPlaySummary: ...

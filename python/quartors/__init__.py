@@ -30,6 +30,7 @@ from ._native import __version__ as __version__
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from types import TracebackType
 
     import numpy.typing as npt
 
@@ -131,6 +132,10 @@ def _positive_protocol_error(name: str, value: object) -> Exception:
 
 def _selfplay_running_error() -> Exception:
     return ProtocolError("self-play session is already being driven")
+
+
+def _metadata_serialization_error(error: Exception) -> Exception:
+    return DatasetError(f"metadata must be a JSON object: {error}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,6 +474,10 @@ class SampleBatch:
         policy.setflags(write=False)
         return policy
 
+    @property
+    def _native_value(self) -> _native._SampleBatch:
+        return self.__value
+
 
 class InferenceBatch:
     """Read-only NumPy inputs for one external self-play inference request."""
@@ -657,6 +666,114 @@ class SelfPlaySession:
         return SelfPlaySummary._from_native(self.__value.finish())
 
 
+class DatasetWriter:
+    """Single-owner writer for one new versioned dataset directory."""
+
+    __slots__ = ("__value",)
+
+    def __init__(self, value: _native._DatasetWriter) -> None:
+        """Wrap one native writer created through ``create``."""
+        self.__value = value
+
+    @classmethod
+    def create(
+        cls,
+        path: os.PathLike[str] | str,
+        *,
+        shard_samples: int = 100_000,
+        metadata: Mapping[str, object] | None = None,
+    ) -> Self:
+        """Create a new incomplete dataset without replacing an existing path."""
+        if (
+            isinstance(shard_samples, bool)
+            or not isinstance(shard_samples, int)
+            or shard_samples <= 0
+        ):
+            raise _batch_size_error(shard_samples)
+        metadata_value = {} if metadata is None else dict(metadata)
+        try:
+            metadata_json = json.dumps(metadata_value)
+        except (TypeError, ValueError) as error:
+            raise _metadata_serialization_error(error) from error
+        return cls(_native._DatasetWriter.create(os.fspath(path), shard_samples, metadata_json))
+
+    def __enter__(self) -> Self:
+        """Return this open writer."""
+        return self
+
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        _exception: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> bool:
+        """Publish only when the managed block exits successfully."""
+        if exception_type is None:
+            self.close()
+        return False
+
+    def append(self, batch: SampleBatch) -> None:
+        """Append one immutable native sample batch in row order."""
+        if not isinstance(batch, SampleBatch):
+            raise _expected_type_error("batch", "SampleBatch", batch)
+        self.__value.append(batch._native_value)
+
+    def close(self) -> None:
+        """Flush shards and atomically publish the complete manifest."""
+        self.__value.close()
+
+
+def selfplay_to_dataset(
+    output_path: os.PathLike[str] | str,
+    config: SelfPlayConfig,
+    evaluator: UniformEvaluator | RolloutEvaluator,
+    *,
+    shard_samples: int = 100_000,
+    metadata: Mapping[str, object] | None = None,
+) -> SelfPlaySummary:
+    """Run built-in self-play in Rust and write samples directly to a dataset."""
+    if not isinstance(config, SelfPlayConfig):
+        raise _expected_type_error("config", "SelfPlayConfig", config)
+    if not isinstance(evaluator, (UniformEvaluator, RolloutEvaluator)):
+        raise _expected_type_error("evaluator", "UniformEvaluator or RolloutEvaluator", evaluator)
+    if isinstance(shard_samples, bool) or not isinstance(shard_samples, int) or shard_samples <= 0:
+        raise _batch_size_error(shard_samples)
+    metadata_value = {} if metadata is None else dict(metadata)
+    try:
+        metadata_json = json.dumps(metadata_value)
+    except (TypeError, ValueError) as error:
+        raise _metadata_serialization_error(error) from error
+    if isinstance(evaluator, UniformEvaluator):
+        evaluator_kind = _UNIFORM_EVALUATOR
+        rollouts_per_leaf = 1
+        rollout_limit = 32
+    else:
+        evaluator_kind = _ROLLOUT_EVALUATOR
+        rollouts_per_leaf = evaluator.rollouts_per_leaf
+        rollout_limit = evaluator.rollout_limit
+    value = _native.selfplay_to_dataset(
+        os.fspath(output_path),
+        config.games,
+        config.concurrent_games,
+        config.mcts.simulations,
+        config.mcts.c_puct,
+        config.mcts.max_nodes,
+        config.temperature,
+        config.temperature_until_ply,
+        config.dirichlet_alpha,
+        config.root_noise_fraction,
+        config.seed,
+        config.model_version,
+        config.max_buffered_samples,
+        evaluator_kind,
+        rollouts_per_leaf,
+        rollout_limit,
+        shard_samples,
+        metadata_json,
+    )
+    return SelfPlaySummary._from_native(value)
+
+
 class Dataset:
     """Completed versioned training dataset opened through the public API."""
 
@@ -799,6 +916,7 @@ __all__ = [
     "CorruptDatasetError",
     "Dataset",
     "DatasetError",
+    "DatasetWriter",
     "IllegalActionError",
     "InferenceBatch",
     "InvalidConfigurationError",
@@ -823,5 +941,6 @@ __all__ = [
     "VersionMismatchError",
     "__version__",
     "encode_states",
+    "selfplay_to_dataset",
     "transform_action",
 ]

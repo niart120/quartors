@@ -1,3 +1,6 @@
+import threading
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -105,3 +108,80 @@ def test_python_inference_shape_dtype_and_value_errors_are_specific() -> None:
         np.zeros((len(request), 16), dtype=np.float32),
         np.zeros((len(request),), dtype=np.float32),
     )
+
+
+def test_dataset_writer_appends_drained_batches_and_reopens_them(tmp_path: Path) -> None:
+    path = tmp_path / "external"
+    session = quartors.SelfPlaySession(config())
+    with quartors.DatasetWriter.create(
+        path, shard_samples=13, metadata={"model_version": 11}
+    ) as writer:
+        while not session.is_finished:
+            if (batch := session.drain_samples(max_samples=7)) is not None:
+                writer.append(batch)
+            request = session.next_inference_batch(3)
+            if request is not None:
+                writer_values = np.zeros((len(request),), dtype=np.float32)
+                session.submit_inference(
+                    request.id,
+                    np.zeros((len(request), 16), dtype=np.float32),
+                    writer_values,
+                )
+        while (batch := session.drain_samples(max_samples=7)) is not None:
+            writer.append(batch)
+
+    dataset = quartors.Dataset.open(path)
+    dataset.validate(deep=True)
+    assert len(dataset) == session.finish().samples_generated
+    assert dataset.metadata == {"model_version": 11}
+
+
+def test_dataset_writer_context_failure_remains_incomplete(tmp_path: Path) -> None:
+    path = tmp_path / "incomplete"
+    with pytest.raises(RuntimeError, match="abort"), quartors.DatasetWriter.create(path):
+        raise RuntimeError("abort")
+    with pytest.raises(quartors.DatasetError, match="incomplete"):
+        quartors.Dataset.open(path)
+
+
+def test_blocking_selfplay_writes_dataset_while_releasing_the_gil(tmp_path: Path) -> None:
+    path = tmp_path / "blocking"
+    ready = threading.Event()
+    go = threading.Event()
+    stop = threading.Event()
+    counter = 0
+
+    def worker() -> None:
+        nonlocal counter
+        ready.set()
+        go.wait()
+        while not stop.is_set():
+            counter += 1
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    try:
+        assert ready.wait(timeout=1.0)
+        go.set()
+        summary = quartors.selfplay_to_dataset(
+            path,
+            quartors.SelfPlayConfig(
+                games=4,
+                concurrent_games=2,
+                mcts=quartors.MctsConfig(simulations=64),
+                max_buffered_samples=64,
+            ),
+            quartors.RolloutEvaluator(rollouts_per_leaf=2),
+            shard_samples=17,
+        )
+    finally:
+        go.set()
+        stop.set()
+        thread.join(timeout=1.0)
+
+    assert not thread.is_alive()
+    assert counter > 0
+    dataset = quartors.Dataset.open(path)
+    dataset.validate(deep=True)
+    assert len(dataset) == summary.samples_generated
+    assert summary.games_completed == 4

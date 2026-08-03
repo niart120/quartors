@@ -17,7 +17,8 @@ use quartors_core::{
     State, encode_observation_v1, transform_action,
 };
 use quartors_data::{
-    Dataset as RustDataset, DatasetError as RustDatasetError, SampleBatch as RustSampleBatch,
+    Dataset as RustDataset, DatasetError as RustDatasetError, DatasetWriter as RustDatasetWriter,
+    SampleBatch as RustSampleBatch,
 };
 use quartors_search::{
     ActionSelectionError, ConfigError, Evaluation, Mcts as RustMcts, MctsConfig as RustMctsConfig,
@@ -26,9 +27,10 @@ use quartors_search::{
 };
 use quartors_selfplay::{
     ConfigError as RustSelfPlayConfigError, InferenceBatch as RustInferenceBatch,
-    SelfPlayConfig as RustSelfPlayConfig, SelfPlayProgress as RustSelfPlayProgress,
-    SelfPlaySession as RustSelfPlaySession, SelfPlaySummary as RustSelfPlaySummary,
-    SessionError as RustSessionError,
+    SelfPlayConfig as RustSelfPlayConfig, SelfPlayDatasetError as RustSelfPlayDatasetError,
+    SelfPlayProgress as RustSelfPlayProgress, SelfPlaySession as RustSelfPlaySession,
+    SelfPlaySummary as RustSelfPlaySummary, SessionError as RustSessionError,
+    selfplay_to_dataset as rust_selfplay_to_dataset,
 };
 
 create_exception!(quartors_python, QuartorsError, PyException);
@@ -770,6 +772,80 @@ fn session_error(error: RustSessionError) -> PyErr {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+#[pyfunction(name = "selfplay_to_dataset")]
+fn py_selfplay_to_dataset(
+    py: Python<'_>,
+    output_path: PathBuf,
+    games: u64,
+    concurrent_games: usize,
+    simulations: u32,
+    c_puct: f32,
+    max_nodes: Option<usize>,
+    temperature: f32,
+    temperature_until_ply: u8,
+    dirichlet_alpha: f32,
+    root_noise_fraction: f32,
+    seed: u64,
+    model_version: u64,
+    max_buffered_samples: usize,
+    evaluator_kind: u8,
+    rollouts_per_leaf: u32,
+    rollout_limit: u8,
+    shard_samples: usize,
+    metadata_json: String,
+) -> PyResult<PySelfPlaySummary> {
+    let config = build_selfplay_config(
+        games,
+        concurrent_games,
+        simulations,
+        c_puct,
+        max_nodes,
+        temperature,
+        temperature_until_ply,
+        dirichlet_alpha,
+        root_noise_fraction,
+        seed,
+        model_version,
+        max_buffered_samples,
+    )?;
+    let metadata = serde_json::from_str(&metadata_json)
+        .map_err(|error| DatasetError::new_err(error.to_string()))?;
+    let result = match evaluator_kind {
+        UNIFORM_EVALUATOR => py.detach(move || {
+            rust_selfplay_to_dataset(
+                output_path,
+                config,
+                RustUniformEvaluator,
+                shard_samples,
+                metadata,
+            )
+        }),
+        ROLLOUT_EVALUATOR => {
+            let evaluator = RustRolloutEvaluator::new(rollouts_per_leaf, rollout_limit)
+                .map_err(rollout_config_error)?;
+            py.detach(move || {
+                rust_selfplay_to_dataset(output_path, config, evaluator, shard_samples, metadata)
+            })
+        }
+        _ => {
+            return Err(InvalidConfigurationError::new_err(format!(
+                "unknown evaluator kind {evaluator_kind}"
+            )));
+        }
+    };
+    result
+        .map(|inner| PySelfPlaySummary { inner })
+        .map_err(selfplay_dataset_error)
+}
+
+fn selfplay_dataset_error(error: RustSelfPlayDatasetError) -> PyErr {
+    match error {
+        RustSelfPlayDatasetError::Dataset(error) => dataset_error(error),
+        RustSelfPlayDatasetError::SelfPlay(error) => QuartorsError::new_err(error.to_string()),
+    }
+}
+
 #[pyclass(
     name = "_SampleBatch",
     frozen,
@@ -927,6 +1003,55 @@ fn make_readonly(array: &Bound<'_, PyAny>) -> PyResult<()> {
 }
 
 #[pyclass(
+    name = "_DatasetWriter",
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+struct PyDatasetWriter {
+    inner: Option<RustDatasetWriter>,
+}
+
+#[pymethods]
+impl PyDatasetWriter {
+    #[staticmethod]
+    fn create(
+        py: Python<'_>,
+        path: PathBuf,
+        shard_samples: usize,
+        metadata_json: String,
+    ) -> PyResult<Self> {
+        let metadata = serde_json::from_str(&metadata_json)
+            .map_err(|error| DatasetError::new_err(error.to_string()))?;
+        py.detach(move || RustDatasetWriter::create(path, shard_samples, metadata))
+            .map(|inner| Self { inner: Some(inner) })
+            .map_err(dataset_error)
+    }
+
+    fn append(&mut self, py: Python<'_>, batch: PyRef<'_, PySampleBatch>) -> PyResult<()> {
+        let samples = batch.inner.samples().to_vec();
+        let writer = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| DatasetError::new_err("dataset writer is already closed"))?;
+        py.detach(|| {
+            for sample in samples {
+                writer.append(sample)?;
+            }
+            Ok::<(), RustDatasetError>(())
+        })
+        .map_err(dataset_error)
+    }
+
+    fn close(&mut self, py: Python<'_>) -> PyResult<()> {
+        let writer = self
+            .inner
+            .take()
+            .ok_or_else(|| DatasetError::new_err("dataset writer is already closed"))?;
+        py.detach(move || writer.close()).map_err(dataset_error)
+    }
+}
+
+#[pyclass(
     name = "_Dataset",
     frozen,
     skip_from_py_object,
@@ -996,6 +1121,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySelfPlaySummary>()?;
     module.add_class::<PySelfPlaySession>()?;
     module.add_class::<PySampleBatch>()?;
+    module.add_class::<PyDatasetWriter>()?;
     module.add_class::<PyDataset>()?;
     module.add_function(wrap_pyfunction!(py_transform_action, module)?)?;
     module.add_function(wrap_pyfunction!(encode_states, module)?)?;
@@ -1003,6 +1129,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(validate_rollout_config, module)?)?;
     module.add_function(wrap_pyfunction!(validate_selfplay_config, module)?)?;
     module.add_function(wrap_pyfunction!(search, module)?)?;
+    module.add_function(wrap_pyfunction!(py_selfplay_to_dataset, module)?)?;
     module.add("QuartorsError", module.py().get_type::<QuartorsError>())?;
     module.add(
         "IllegalActionError",
