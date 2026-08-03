@@ -18,21 +18,19 @@ use rand_chacha::ChaCha8Rng;
 
 /// One of the agent implementations supported by Arena.
 #[derive(Clone, Debug, PartialEq)]
-pub enum AgentSpec {
-    /// Uniformly choose one legal action.
+pub struct AgentSpec {
+    kind: AgentKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum AgentKind {
     Random,
-    /// Run MCTS with a seeded random-rollout evaluator.
     RolloutMcts {
-        /// Per-move search settings.
         mcts: MctsConfig,
-        /// Number of random playouts averaged for each evaluated leaf.
         rollouts_per_leaf: u32,
     },
-    /// Run MCTS through the cooperative external-evaluation protocol.
     ExternalMcts {
-        /// Model-routing value copied to every inference row for this agent.
         model_slot: u8,
-        /// Per-move search settings.
         mcts: MctsConfig,
     },
 }
@@ -41,7 +39,9 @@ impl AgentSpec {
     /// Construct a uniformly random legal-action agent.
     #[must_use]
     pub const fn random() -> Self {
-        Self::Random
+        Self {
+            kind: AgentKind::Random,
+        }
     }
 
     /// Construct a rollout-evaluated MCTS agent.
@@ -56,54 +56,50 @@ impl AgentSpec {
         if rollouts_per_leaf == 0 {
             return Err(ConfigError::ZeroRolloutsPerLeaf);
         }
-        Ok(Self::RolloutMcts {
-            mcts,
-            rollouts_per_leaf,
+        Ok(Self {
+            kind: AgentKind::RolloutMcts {
+                mcts,
+                rollouts_per_leaf,
+            },
         })
     }
 
     /// Construct an externally evaluated MCTS agent.
     #[must_use]
     pub const fn external_mcts(model_slot: u8, mcts: MctsConfig) -> Self {
-        Self::ExternalMcts { model_slot, mcts }
-    }
-
-    /// Return a stable diagnostic name for the selected implementation.
-    #[must_use]
-    pub const fn kind(&self) -> &'static str {
-        match self {
-            Self::Random => "random",
-            Self::RolloutMcts { .. } => "rollout_mcts",
-            Self::ExternalMcts { .. } => "external_mcts",
+        Self {
+            kind: AgentKind::ExternalMcts { model_slot, mcts },
         }
     }
 
     /// Return the MCTS settings for search-based agents.
     #[must_use]
     pub const fn mcts(&self) -> Option<MctsConfig> {
-        match self {
-            Self::Random => None,
-            Self::RolloutMcts { mcts, .. } | Self::ExternalMcts { mcts, .. } => Some(*mcts),
+        match &self.kind {
+            AgentKind::Random => None,
+            AgentKind::RolloutMcts { mcts, .. } | AgentKind::ExternalMcts { mcts, .. } => {
+                Some(*mcts)
+            }
         }
     }
 
     /// Return the rollout count for a rollout-evaluated agent.
     #[must_use]
     pub const fn rollouts_per_leaf(&self) -> Option<u32> {
-        match self {
-            Self::RolloutMcts {
+        match &self.kind {
+            AgentKind::RolloutMcts {
                 rollouts_per_leaf, ..
             } => Some(*rollouts_per_leaf),
-            Self::Random | Self::ExternalMcts { .. } => None,
+            AgentKind::Random | AgentKind::ExternalMcts { .. } => None,
         }
     }
 
     /// Return the model slot for an externally evaluated agent.
     #[must_use]
     pub const fn model_slot(&self) -> Option<u8> {
-        match self {
-            Self::ExternalMcts { model_slot, .. } => Some(*model_slot),
-            Self::Random | Self::RolloutMcts { .. } => None,
+        match &self.kind {
+            AgentKind::ExternalMcts { model_slot, .. } => Some(*model_slot),
+            AgentKind::Random | AgentKind::RolloutMcts { .. } => None,
         }
     }
 }
@@ -359,9 +355,9 @@ enum BuiltInAgent {
 
 impl BuiltInAgent {
     fn new(spec: &AgentSpec) -> Result<Self, ArenaError> {
-        match spec {
-            AgentSpec::Random => Ok(Self::Random),
-            AgentSpec::RolloutMcts {
+        match &spec.kind {
+            AgentKind::Random => Ok(Self::Random),
+            AgentKind::RolloutMcts {
                 mcts,
                 rollouts_per_leaf,
             } => Ok(Self::Rollout(Box::new(Mcts::new(
@@ -369,7 +365,7 @@ impl BuiltInAgent {
                 RolloutEvaluator::new(*rollouts_per_leaf, MAX_PLIES)
                     .map_err(ArenaError::RolloutConfiguration)?,
             )))),
-            AgentSpec::ExternalMcts { .. } => Err(ArenaError::ExternalAgentRequiresSession),
+            AgentKind::ExternalMcts { .. } => Err(ArenaError::ExternalAgentRequiresSession),
         }
     }
 
@@ -493,9 +489,9 @@ enum SessionAgent {
 
 impl SessionAgent {
     fn new(spec: &AgentSpec) -> Result<Self, SessionError> {
-        match spec {
-            AgentSpec::Random => Ok(Self::Random),
-            AgentSpec::RolloutMcts {
+        match &spec.kind {
+            AgentKind::Random => Ok(Self::Random),
+            AgentKind::RolloutMcts {
                 mcts,
                 rollouts_per_leaf,
             } => Ok(Self::Rollout(Box::new(Mcts::new(
@@ -503,7 +499,7 @@ impl SessionAgent {
                 RolloutEvaluator::new(*rollouts_per_leaf, MAX_PLIES)
                     .map_err(SessionError::RolloutConfiguration)?,
             )))),
-            AgentSpec::ExternalMcts { model_slot, mcts } => Ok(Self::External {
+            AgentKind::ExternalMcts { model_slot, mcts } => Ok(Self::External {
                 model_slot: *model_slot,
                 mcts: *mcts,
             }),
@@ -855,17 +851,18 @@ impl ArenaSession {
             return Ok(None);
         }
         let id = self.next_batch_id;
-        self.next_batch_id = self
-            .next_batch_id
-            .checked_add(1)
-            .ok_or(SessionError::CounterOverflow)?;
+        self.next_batch_id = match self.next_batch_id.checked_add(1) {
+            Some(next_batch_id) => next_batch_id,
+            None => return Err(self.fail(SessionError::CounterOverflow)),
+        };
         self.outstanding = Some(OutstandingBatch {
             id,
             rows: rows.iter().map(|row| (row.0, row.1)).collect(),
         });
-        InferenceBatch::from_rows(id, rows.into_iter().map(|row| (row.2, row.3)))
-            .map(Some)
-            .map_err(SessionError::InferenceBatch)
+        match InferenceBatch::from_rows(id, rows.into_iter().map(|row| (row.2, row.3))) {
+            Ok(batch) => Ok(Some(batch)),
+            Err(error) => Err(self.fail(SessionError::InferenceBatch(error))),
+        }
     }
 
     /// Submit one validated evaluation for every outstanding batch row.
@@ -1234,7 +1231,7 @@ mod tests {
             Err(ConfigError::OddPairedGames(3))
         );
 
-        assert_eq!(AgentSpec::random().kind(), "random");
+        assert_eq!(AgentSpec::random().mcts(), None);
         assert_eq!(
             AgentSpec::rollout_mcts(mcts, 0),
             Err(ConfigError::ZeroRolloutsPerLeaf)

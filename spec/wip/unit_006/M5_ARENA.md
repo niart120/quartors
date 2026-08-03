@@ -83,6 +83,7 @@
 ## 7. 設計メモ
 
 - Arena は game ごとに state、A/B の role、pair/role 由来 seed、必要なら `SearchMachine` を所有する。
+- 公開 `AgentSpec` は非公開 kind を保持する struct とし、検証済み constructor 以外から rollout 0件などの不正状態を作れないようにする。
 - Random は state の legal action を seeded に選ぶ。Rollout MCTS と external MCTS は `SearchResult::select_action(0.0, seed)` を使い、最大 visit action を選ぶ。
 - 組み込み MCTS は `Mcts::search()`、外部 MCTS は root noise なしの `SearchMachine::new()` を使う。
 - `InferenceBatch` と `Evaluation` は `quartors-search` の型を再利用し、Arena crate へ NumPy/PyO3 型を入れない。M4 で selfplay に置かれていた batch 型は、既存の re-export を維持したまま search へ移す。
