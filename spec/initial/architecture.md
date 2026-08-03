@@ -108,9 +108,11 @@ quartors/
 │           ├── lib.rs
 │           ├── agent.rs
 │           ├── config.rs
-│           ├── external_session.rs
+│           ├── error.rs
 │           ├── result.rs
-│           └── scheduler.rs
+│           ├── runner.rs
+│           ├── scheduler.rs
+│           └── session.rs
 │
 ├── bindings/
 │   └── quartors-python/
