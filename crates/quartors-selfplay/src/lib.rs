@@ -791,6 +791,16 @@ pub enum SessionError {
         /// Submitted batch ID.
         received: u64,
     },
+    /// A batch was submitted successfully and cannot be submitted twice.
+    BatchAlreadySubmitted {
+        /// Previously accepted batch ID.
+        batch_id: u64,
+    },
+    /// No outstanding or completed batch has this ID.
+    UnknownBatch {
+        /// Unrecognized batch ID.
+        batch_id: u64,
+    },
     /// One evaluation is required for every batch row.
     EvaluationCountMismatch {
         /// Required row count.
@@ -827,6 +837,10 @@ impl fmt::Display for SessionError {
                 formatter,
                 "batch ID mismatch: expected {expected}, received {received}"
             ),
+            Self::BatchAlreadySubmitted { batch_id } => {
+                write!(formatter, "batch {batch_id} was already submitted")
+            }
+            Self::UnknownBatch { batch_id } => write!(formatter, "batch {batch_id} is unknown"),
             Self::EvaluationCountMismatch { expected, received } => write!(
                 formatter,
                 "evaluation count mismatch: expected {expected}, received {received}"
@@ -969,6 +983,7 @@ pub struct SelfPlaySession {
     summary: SummaryAccumulator,
     next_batch_id: u64,
     outstanding: Option<OutstandingBatch>,
+    last_submitted_batch: Option<u64>,
 }
 
 impl SelfPlaySession {
@@ -983,6 +998,7 @@ impl SelfPlaySession {
             summary: SummaryAccumulator::default(),
             next_batch_id: 1,
             outstanding: None,
+            last_submitted_batch: None,
         }
     }
 
@@ -1080,13 +1096,13 @@ impl SelfPlaySession {
         batch_id: u64,
         evaluations: &[Evaluation],
     ) -> Result<(), SessionError> {
-        let outstanding = self
-            .outstanding
-            .as_ref()
-            .ok_or(SessionError::BatchIdMismatch {
-                expected: self.next_batch_id.saturating_sub(1),
-                received: batch_id,
-            })?;
+        let outstanding = match self.outstanding.as_ref() {
+            Some(outstanding) => outstanding,
+            None if self.last_submitted_batch == Some(batch_id) => {
+                return Err(SessionError::BatchAlreadySubmitted { batch_id });
+            }
+            None => return Err(SessionError::UnknownBatch { batch_id }),
+        };
         if outstanding.id != batch_id {
             return Err(SessionError::BatchIdMismatch {
                 expected: outstanding.id,
@@ -1130,6 +1146,7 @@ impl SelfPlaySession {
             game.waiting = None;
         }
         self.outstanding = None;
+        self.last_submitted_batch = Some(batch_id);
         Ok(())
     }
 

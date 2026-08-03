@@ -77,8 +77,8 @@
 | refactor-done | blocking runner が Uniform/Rollout evaluator で指定ゲーム数を完走し、trajectory の actor 視点 value、単一 worker の seed 再現、合法 visits、重複しない game ID、summary を満たす | new / integration | integration | red は `run_blocking` 未定義の compile failure。green は Uniform/Rollout 2 tests。worker 数を利用可能な並列数へ制限し、同じ test で結果不変を確認 |
 | refactor-done | blocking runner が trajectory 数と一致する format v1 dataset を直接確定し、失敗時に完成 dataset を残さない | new / integration | integration | red は API 未定義の compile failure。green は deep validation/count/metadata と既存 path 失敗の2 tests。green後に bounded channel と逐次 append へ変更し、全ゲーム sample の一括保持を除去 |
 | refactor-skipped | external session が zero/uniform dummy evaluation で batch size 1、端数、大 batch を完走し、terminal state を要求へ含めない | new | integration | red は `SelfPlaySession` 未定義の compile failure。green は batch 1/2/128 の3 tests。session scheduler、active game、batch row の責務が分かれており追加 refactor なし |
-| todo | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | protocol と invalid inference を区別 |
-| todo | active game へ最大32 sample を予約し、buffer 上限で新規 game を停止して drain 後に再開し、最後の sample を全回収できる | edge | integration | bounded queue の証拠 |
+| refactor-skipped | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | red は duplicate/unknown batch variant 欠落。green は protocol/value error と訂正 submit 1 test。全行の事前検証と mutation が分離済みで追加 refactor なし |
+| refactor-skipped | active game へ最大32 sample を予約し、buffer 上限で新規 game を停止して drain 後に再開し、最後の sample を全回収できる | edge | integration | 20 games、concurrency 2、buffer 64で停止・上限・再開・完走を1 testで確認。予約式が単一箇所に閉じており追加 refactor なし |
 | todo | Python external session が readonly/C-contiguous の NumPy batch を返し、dummy model で top-level API のみから完走する | new / package | package | PyO3、stub、例外変換を含む |
 | todo | Python `DatasetWriter.append()` と `selfplay_to_dataset()` が sample を保存し、blocking 呼出中に GIL を解放する | new / package | package | wheel smoke と並行 smoke を含む |
 
@@ -122,6 +122,7 @@
 | `cargo test -p quartors-selfplay --locked` | passed | config 1件、blocking Uniform/Rollout 2件 |
 | `cargo test -p quartors-selfplay --locked` | passed | dataset 完成/失敗2件を加えた計5件。逐次書込 refactor 後も通過 |
 | `cargo test -p quartors-selfplay --locked` | passed | external dummy session 3件を加えた計8件 |
+| `cargo test -p quartors-selfplay --locked` | passed | protocol/backpressure 2件を加えた計10件 |
 
 ## 10. 先送り事項
 
