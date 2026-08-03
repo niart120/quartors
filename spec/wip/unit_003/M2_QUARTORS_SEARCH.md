@@ -86,7 +86,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 | refactor-done | SearchResult が方策を正規化し、temperature 0/正値とtie-breakを同じ seedで再現し、root noiseの有無も決定的に扱う | new / edge | unit | red は選択/root noise API 未実装の compile failure。green は方策/mask/最大訪問、正温度、温度error、noise設定error、noise再現性とfraction 0同値の5 tests。self-reviewで極小alphaのGamma underflowによるpanicを再現し、log標本正規化へ修正した回帰testを追加 |
 | refactor-skipped | SearchMachine が request ID付き未評価leafを発行し、検証済みsubmit後に再開して完走し、terminal leaf、未知・重複ID、件数・数値不正を正しく扱う | new / edge | integration | red はstate machine API未実装のcompile failure。green はdummy loop/組み込み同値、pending、ID/件数/重複、未知ID、NaN/Inf、terminal root/leafの6 tests。blocking/cooperative経路が同じprivate tree操作を共有しており追加refactorなし |
 | refactor-done | fixed seed の回帰対局で Rollout MCTS が Random より多く勝ち、MCTS・rollout・node arena・branching factor benchmarkを実行できる | regression / new | integration | red はsearch benchmarkのCriterion未接続compile failure。green は役割交代24対局でMCTS 24勝/Random 0勝/draw 0。self-reviewでsimulation/node増加の診断不足を検出し、Rust node_countと16/64/256 scaling benchmarkを追加 |
-| refactor-done | Python top-level search API がRustと同じ設定・error・決定性を公開し、NumPy visit_counts/policyのshape・dtype・連続性・所有権とGIL解放をwheelでも満たす | new / package | package | red はtop-level MctsConfig欠落のAttributeError。green は設定/不変性、Uniform配列/所有権、error、Rollout/noise再現性、GIL解放の5 testsと隔離wheel smoke。例外生成をhelperへ集約しRust/Python設定errorをInvalidConfigurationErrorへ統一して再確認 |
+| refactor-done | Python top-level search API がRustと同じ設定・error・決定性を公開し、NumPy visit_counts/policyのshape・dtype・連続性・所有権とGIL解放をwheelでも満たす | new / package | package | red はtop-level MctsConfig欠落のAttributeError。green は設定/不変性、Uniform配列/所有権、error、Rollout/noise再現性、GIL解放の5 testsと隔離wheel smoke。boundary reviewで同一Mctsの同時呼出し漏れを検出し、ProtocolError回帰testを追加して計6 tests |
 
 ## 7. 設計メモ
 
@@ -125,7 +125,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 | `uv lock --check` / `uv sync --locked --dev` | not run | binding変更後に実行 |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python実装、stub、testの12 files、no findings |
 | `uv run maturin develop --locked` | passed | CPython 3.13へM2 native bindingをeditable install |
-| `uv run python -m pytest -p no:cacheprovider tests/python` | passed | core 9件とsearch 5件の計14 tests |
+| `uv run python -m pytest -p no:cacheprovider tests/python` | passed | core 9件とsearch 6件の計15 tests |
 | `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
 | CPython 3.13 isolated wheel smoke | passed | top-level MctsConfig/RolloutEvaluator/Mcts/SearchResult、uint32/float32配列、32 simulationsをprivate moduleなしで確認 |
 | GitHub required checks | not run | PR作成後に確認する |

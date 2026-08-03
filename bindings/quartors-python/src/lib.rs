@@ -21,6 +21,7 @@ create_exception!(quartors_python, QuartorsError, PyException);
 create_exception!(quartors_python, IllegalActionError, QuartorsError);
 create_exception!(quartors_python, TerminalStateError, QuartorsError);
 create_exception!(quartors_python, InvalidConfigurationError, QuartorsError);
+create_exception!(quartors_python, ProtocolError, QuartorsError);
 
 type PyEncodedBatch<'py> = (Bound<'py, PyArray4<f32>>, Bound<'py, PyArray2<bool>>);
 
@@ -422,5 +423,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "InvalidConfigurationError",
         module.py().get_type::<InvalidConfigurationError>(),
     )?;
+    module.add("ProtocolError", module.py().get_type::<ProtocolError>())?;
     Ok(())
 }

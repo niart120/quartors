@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -138,3 +139,31 @@ def test_search_releases_the_gil() -> None:
 
     assert not thread.is_alive()
     assert counter > 0
+
+
+def test_one_mcts_instance_rejects_concurrent_search_calls() -> None:
+    mcts = quartors.Mcts(
+        quartors.MctsConfig(simulations=10_000),
+        quartors.RolloutEvaluator(rollouts_per_leaf=4),
+    )
+    failures: list[Exception] = []
+
+    def first_search() -> None:
+        try:
+            mcts.search(quartors.State.initial(), seed=8080)
+        except Exception as error:  # noqa: BLE001 - propagate worker failure to the test thread
+            failures.append(error)
+
+    thread = threading.Thread(target=first_search)
+    thread.start()
+    deadline = time.monotonic() + 1.0
+    while not mcts._search_lock.locked() and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert mcts._search_lock.locked()
+
+    with pytest.raises(quartors.ProtocolError, match="already running"):
+        mcts.search(quartors.State.initial(), seed=8081)
+    thread.join(timeout=2.0)
+
+    assert not thread.is_alive()
+    assert failures == []

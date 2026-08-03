@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Self
@@ -11,6 +12,7 @@ from . import _native
 from ._native import (
     IllegalActionError,
     InvalidConfigurationError,
+    ProtocolError,
     QuartorsError,
     TerminalStateError,
 )
@@ -88,6 +90,10 @@ def _unsigned_error(name: str, value: object, maximum: int) -> InvalidConfigurat
 
 def _expected_type_error(name: str, expected: str, value: object) -> TypeError:
     return TypeError(f"{name} must be {expected}, got {type(value).__name__}")
+
+
+def _search_running_error() -> ProtocolError:
+    return ProtocolError("search is already running on this Mcts instance")
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +316,7 @@ class SearchResult:
 class Mcts:
     """Single-owner PUCT search using a built-in Rust evaluator."""
 
-    __slots__ = ("config", "evaluator")
+    __slots__ = ("_search_lock", "config", "evaluator")
 
     def __init__(
         self,
@@ -326,6 +332,7 @@ class Mcts:
             )
         self.config = config
         self.evaluator = evaluator
+        self._search_lock = threading.Lock()
 
     def __repr__(self) -> str:
         """Return the built-in evaluator and search configuration."""
@@ -357,20 +364,25 @@ class Mcts:
             evaluator_kind = _ROLLOUT_EVALUATOR
             rollouts_per_leaf = self.evaluator.rollouts_per_leaf
             rollout_limit = self.evaluator.rollout_limit
-        native_result = _native.search(
-            state._native_value,
-            self.config.simulations,
-            self.config.c_puct,
-            self.config.max_nodes,
-            evaluator_kind,
-            rollouts_per_leaf,
-            rollout_limit,
-            seed,
-            add_root_noise,
-            dirichlet_alpha,
-            root_noise_fraction,
-        )
-        return SearchResult(native_result)
+        if not self._search_lock.acquire(blocking=False):
+            raise _search_running_error()
+        try:
+            native_result = _native.search(
+                state._native_value,
+                self.config.simulations,
+                self.config.c_puct,
+                self.config.max_nodes,
+                evaluator_kind,
+                rollouts_per_leaf,
+                rollout_limit,
+                seed,
+                add_root_noise,
+                dirichlet_alpha,
+                root_noise_fraction,
+            )
+            return SearchResult(native_result)
+        finally:
+            self._search_lock.release()
 
 
 def transform_action(action: int, phase: Phase, symmetry: BoardSymmetry) -> int:
@@ -409,6 +421,7 @@ __all__ = [
     "Outcome",
     "Phase",
     "Player",
+    "ProtocolError",
     "QuartorsError",
     "RolloutEvaluator",
     "SearchResult",
