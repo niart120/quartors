@@ -280,12 +280,8 @@ fn select_child(
     let children = &arena[parent.first_child..parent.first_child + usize::from(parent.child_count)];
     for (offset, child) in children.iter().enumerate() {
         let child_index = parent.first_child + offset;
-        let child_mean = child.mean_value();
-        let value_for_parent = if child.perspective == parent.perspective {
-            child_mean
-        } else {
-            -child_mean
-        };
+        let value_for_parent =
+            value_for_perspective(child.mean_value(), child.perspective, parent.perspective);
         let score = value_for_parent
             + c_puct * child.prior * exploration_scale / (1.0 + child.visit_count as f32);
         match score.total_cmp(&best_score) {
@@ -310,13 +306,15 @@ fn backup(arena: &mut [Node], path: &[usize], leaf_value: f32, leaf_perspective:
     let mut perspective = leaf_perspective;
     for node_index in path.iter().rev().copied() {
         let node = &mut arena[node_index];
-        if perspective != node.perspective {
-            value = -value;
-        }
+        value = value_for_perspective(value, perspective, node.perspective);
         node.visit_count += 1;
         node.value_sum += value;
         perspective = node.perspective;
     }
+}
+
+fn value_for_perspective(value: f32, source: Player, target: Player) -> f32 {
+    if source == target { value } else { -value }
 }
 
 fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
@@ -336,5 +334,52 @@ fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
         policy,
         root_value: root.mean_value(),
         simulations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use quartors_core::{Action, Player, State};
+
+    use super::{Node, backup, value_for_perspective};
+
+    fn action(raw: u8) -> Action {
+        raw.try_into().expect("action ID in range")
+    }
+
+    #[test]
+    fn actor_change_negates_and_same_actor_preserves_value() {
+        assert_eq!(value_for_perspective(0.75, Player::P0, Player::P1), -0.75);
+        assert_eq!(value_for_perspective(0.75, Player::P0, Player::P0), 0.75);
+    }
+
+    #[test]
+    fn select_to_place_backup_flips_sign_in_an_artificial_tree() {
+        let root_state = State::initial(Player::P0);
+        let child_state = root_state.apply(action(0)).expect("select");
+        let mut arena = [
+            Node::new(root_state, Player::P0, None, 1.0),
+            Node::new(child_state, Player::P1, Some(action(0)), 1.0),
+        ];
+
+        backup(&mut arena, &[0, 1], 1.0, Player::P1);
+
+        assert_eq!(arena[1].mean_value(), 1.0);
+        assert_eq!(arena[0].mean_value(), -1.0);
+    }
+
+    #[test]
+    fn place_to_select_backup_preserves_sign_in_an_artificial_tree() {
+        let root_state = State::initial(Player::P0).apply(action(0)).expect("select");
+        let child_state = root_state.apply(action(0)).expect("place");
+        let mut arena = [
+            Node::new(root_state, Player::P1, None, 1.0),
+            Node::new(child_state, Player::P1, Some(action(0)), 1.0),
+        ];
+
+        backup(&mut arena, &[0, 1], 1.0, Player::P1);
+
+        assert_eq!(arena[1].mean_value(), 1.0);
+        assert_eq!(arena[0].mean_value(), 1.0);
     }
 }
