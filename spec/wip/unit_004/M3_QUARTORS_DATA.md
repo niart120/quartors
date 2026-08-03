@@ -76,7 +76,7 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | refactor-done | dataset writer/reader が1件、shard境界直前/直後、複数shardを保存順で往復し、close前・空・既存pathを完成扱いにしない | new / edge | integration | red は Dataset API 欠落の compile failure。green は境界1/2/3件と複数shard 7件、incomplete、empty/existing path の3 tests。不要なclose状態flagを除去して同じtestを再確認 |
 | refactor-skipped | shallow/deep validation がchecksum、1 byte破損、truncation、unknown version、incomplete、非合法visit、状態不変条件を区別して検出する | edge / regression | integration | red は完成manifestとincomplete marker併存の見逃し。green はmarker、checksum、truncation/count、unknown/incomplete、checksum一致の非合法visitの5 tests。構造/意味検証の分離が明確なため追加refactorなし |
 | refactor-skipped | checked-in format v1 fixture をRustで読み、同一論理sample、件数、checksumを後方互換契約として固定する | regression | integration | red はfixture manifest不在。writer生成の2 samples/2 shardsを保存し、deep validation、actor/phase/visits/IDs/outcome/valueを固定。専用generatorとtestの責務が明確なため追加refactorなし |
-| todo | Python `Dataset` / `SampleBatch` が保存順と全配列のshape/dtype/read-only/C-contiguous、温度付きpolicyを満たし、版不一致と破損を個別例外にする | new / package | package | top-level API、GIL解放、Maturin/wheelを含む |
+| refactor-done | Python `Dataset` / `SampleBatch` が保存順と全配列のshape/dtype/read-only/C-contiguous、温度付きpolicyを満たし、版不一致と破損を個別例外にする | new / package | package | red はtop-level Dataset欠落。green は配列、policy、batch size、error分類の4 testsと隔離wheel smoke。boundary reviewで極小温度のpower overflowを検出しlog-space正規化へ変更、metadata mappingとRust error拡張境界も固定 |
 
 ## 7. 設計メモ
 
@@ -106,15 +106,14 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final Rust gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final Rust gate |
 | `cargo build --workspace --all-features --locked` | not run | final workspace gate |
-| `cargo tree -p quartors-data --edges normal --locked` | not run | dependency boundary |
-| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python static gates |
-| `uv run maturin develop --locked` | not run | mixed package gate |
-| `uv run python -m pytest -p no:cacheprovider tests/python` | not run | Python behavior gate |
-| `uv run maturin build --release --locked` | not run | wheel gate |
-| isolated wheel fixture smoke | not run | top-level consumer contract |
+| `cargo tree -p quartors-data --edges normal --locked` | passed | normal依存はcore、serde、serde_json、sha2だけ。selfplay/arena/PyO3なし |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | data API、stub、Python testsを含む |
+| `uv run maturin develop --locked` | passed | CPython 3.13へM3 native bindingをeditable install |
+| `uv run python -m pytest -p no:cacheprovider --basetemp=<unique> tests/python` | passed | core/search/data/package 計19 tests |
+| `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
+| isolated CPython 3.13 wheel data smoke | passed | top-level Dataset/SampleBatch、deep validation、shape/dtype/read-only/policyをfixtureで確認 |
 | `cargo test -p quartors-data` | passed | sample 3件、format v1 codec 4件 |
 | `cargo clippy -p quartors-data --all-targets -- -D warnings` | passed | 最初のRust cycle |
-| `cargo tree -p quartors-data --edges normal --locked` | passed | normal依存はcore、serde、serde_json、sha2だけ。selfplay/arena/PyO3なし |
 
 ## 10. 先送り事項
 

@@ -46,6 +46,7 @@ struct ShardManifest {
 
 /// A dataset operation failed without returning partial logical data.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DatasetError {
     /// The target path already exists and is never overwritten.
     AlreadyExists(PathBuf),
@@ -61,6 +62,8 @@ pub enum DatasetError {
     InvalidShardSamples(usize),
     /// Batch size must be positive.
     InvalidBatchSize(usize),
+    /// Metadata must be a JSON object, matching the public mapping contract.
+    InvalidMetadata,
     /// A filesystem operation failed.
     Io {
         operation: &'static str,
@@ -87,6 +90,7 @@ impl fmt::Display for DatasetError {
             Self::InvalidBatchSize(value) => {
                 write!(formatter, "batch_size must be positive, got {value}")
             }
+            Self::InvalidMetadata => formatter.write_str("metadata must be a JSON object"),
             Self::Io {
                 operation,
                 path,
@@ -166,6 +170,11 @@ impl DatasetWriter {
         if shard_samples == 0 {
             return Err(DatasetError::InvalidShardSamples(shard_samples));
         }
+        let metadata = match metadata {
+            Value::Null => Value::Object(serde_json::Map::new()),
+            Value::Object(_) => metadata,
+            _ => return Err(DatasetError::InvalidMetadata),
+        };
         let root = path.as_ref().to_path_buf();
         match fs::create_dir(&root) {
             Ok(()) => {}
@@ -288,6 +297,11 @@ impl Dataset {
         validate_manifest_versions(&manifest)?;
         if !manifest.complete {
             return Err(DatasetError::Incomplete(root));
+        }
+        if !manifest.metadata.is_object() {
+            return Err(DatasetError::Corrupt(
+                "manifest metadata is not a JSON object".to_owned(),
+            ));
         }
         if manifest.sample_count == 0 {
             return Err(DatasetError::Corrupt(

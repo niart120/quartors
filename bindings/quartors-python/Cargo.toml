@@ -21,6 +21,7 @@ quartors-core.workspace = true
 quartors-data.workspace = true
 quartors-search.workspace = true
 quartors-selfplay.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

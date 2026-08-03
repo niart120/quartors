@@ -1,5 +1,7 @@
 //! Private PyO3 extension backing the public `quartors` Python package.
 
+use std::path::PathBuf;
+
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods};
 use pyo3::{
     create_exception,
@@ -10,6 +12,9 @@ use pyo3::{
 use quartors_core::{
     ACTION_SIZE, Action, BoardSymmetry, IllegalAction, OBSERVATION_SIZE, Outcome, Phase, Player,
     State, encode_observation_v1, transform_action,
+};
+use quartors_data::{
+    Dataset as RustDataset, DatasetError as RustDatasetError, SampleBatch as RustSampleBatch,
 };
 use quartors_search::{
     ActionSelectionError, ConfigError, Mcts as RustMcts, MctsConfig as RustMctsConfig,
@@ -22,6 +27,9 @@ create_exception!(quartors_python, IllegalActionError, QuartorsError);
 create_exception!(quartors_python, TerminalStateError, QuartorsError);
 create_exception!(quartors_python, InvalidConfigurationError, QuartorsError);
 create_exception!(quartors_python, ProtocolError, QuartorsError);
+create_exception!(quartors_python, DatasetError, QuartorsError);
+create_exception!(quartors_python, VersionMismatchError, DatasetError);
+create_exception!(quartors_python, CorruptDatasetError, DatasetError);
 
 type PyEncodedBatch<'py> = (Bound<'py, PyArray4<f32>>, Bound<'py, PyArray2<bool>>);
 
@@ -399,12 +407,229 @@ fn search_call_error(error: SearchCallError) -> PyErr {
     }
 }
 
+#[pyclass(
+    name = "_SampleBatch",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone)]
+struct PySampleBatch {
+    inner: RustSampleBatch,
+}
+
+#[pymethods]
+impl PySampleBatch {
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[getter]
+    fn observations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray4<f32>>> {
+        let mut values = Vec::with_capacity(self.inner.len() * OBSERVATION_SIZE);
+        for sample in self.inner.samples() {
+            let mut observation = [0.0; OBSERVATION_SIZE];
+            sample
+                .state()
+                .observation_v1(&mut observation)
+                .map_err(|error| CorruptDatasetError::new_err(error.to_string()))?;
+            values.extend_from_slice(&observation);
+        }
+        let array = values
+            .into_pyarray(py)
+            .reshape([self.inner.len(), 10, 4, 4])?;
+        make_readonly(&array)?;
+        Ok(array)
+    }
+
+    #[getter]
+    fn action_masks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
+        for sample in self.inner.samples() {
+            values.extend_from_slice(&sample.state().action_mask());
+        }
+        let array = values
+            .into_pyarray(py)
+            .reshape([self.inner.len(), ACTION_SIZE])?;
+        make_readonly(&array)?;
+        Ok(array)
+    }
+
+    #[getter]
+    fn visit_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<u32>>> {
+        let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
+        for sample in self.inner.samples() {
+            values.extend_from_slice(sample.visit_counts());
+        }
+        let array = values
+            .into_pyarray(py)
+            .reshape([self.inner.len(), ACTION_SIZE])?;
+        make_readonly(&array)?;
+        Ok(array)
+    }
+
+    #[getter]
+    fn value_targets<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f32>>> {
+        let values: Vec<_> = self
+            .inner
+            .samples()
+            .iter()
+            .map(quartors_data::TrainingSample::value_target)
+            .collect();
+        readonly_array(values.into_pyarray(py))
+    }
+
+    #[getter]
+    fn actors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
+        let values = self
+            .inner
+            .samples()
+            .iter()
+            .map(|sample| {
+                sample
+                    .state()
+                    .actor()
+                    .map(|actor| actor as u8)
+                    .ok_or_else(|| {
+                        CorruptDatasetError::new_err("training sample state is terminal")
+                    })
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        readonly_array(values.into_pyarray(py))
+    }
+
+    #[getter]
+    fn phases<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
+        let values = self
+            .inner
+            .samples()
+            .iter()
+            .map(|sample| {
+                sample
+                    .state()
+                    .phase()
+                    .map(|phase| phase as u8)
+                    .ok_or_else(|| {
+                        CorruptDatasetError::new_err("training sample state is terminal")
+                    })
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        readonly_array(values.into_pyarray(py))
+    }
+
+    #[getter]
+    fn plies<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
+        let values = self
+            .inner
+            .samples()
+            .iter()
+            .map(|sample| sample.state().ply())
+            .collect::<Vec<_>>();
+        readonly_array(values.into_pyarray(py))
+    }
+
+    #[getter]
+    fn game_ids<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u64>>> {
+        let values = self
+            .inner
+            .samples()
+            .iter()
+            .map(quartors_data::TrainingSample::game_id)
+            .collect::<Vec<_>>();
+        readonly_array(values.into_pyarray(py))
+    }
+
+    #[getter]
+    fn model_versions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u64>>> {
+        let values = self
+            .inner
+            .samples()
+            .iter()
+            .map(quartors_data::TrainingSample::model_version)
+            .collect::<Vec<_>>();
+        readonly_array(values.into_pyarray(py))
+    }
+}
+
+fn readonly_array<'py, T: numpy::Element>(
+    array: Bound<'py, PyArray1<T>>,
+) -> PyResult<Bound<'py, PyArray1<T>>> {
+    make_readonly(&array)?;
+    Ok(array)
+}
+
+fn make_readonly(array: &Bound<'_, PyAny>) -> PyResult<()> {
+    array.call_method1("setflags", (false,))?;
+    Ok(())
+}
+
+#[pyclass(
+    name = "_Dataset",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+struct PyDataset {
+    inner: RustDataset,
+}
+
+#[pymethods]
+impl PyDataset {
+    #[staticmethod]
+    fn open(py: Python<'_>, path: PathBuf) -> PyResult<Self> {
+        py.detach(move || RustDataset::open(path))
+            .map(|inner| Self { inner })
+            .map_err(dataset_error)
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[getter]
+    fn metadata_json(&self) -> PyResult<String> {
+        serde_json::to_string(self.inner.metadata())
+            .map_err(|error| CorruptDatasetError::new_err(error.to_string()))
+    }
+
+    fn read_batches(&self, py: Python<'_>, batch_size: usize) -> PyResult<Vec<PySampleBatch>> {
+        py.detach(|| {
+            self.inner
+                .iter_batches(batch_size)?
+                .collect::<Result<Vec<_>, RustDatasetError>>()
+        })
+        .map(|batches| {
+            batches
+                .into_iter()
+                .map(|inner| PySampleBatch { inner })
+                .collect()
+        })
+        .map_err(dataset_error)
+    }
+
+    #[pyo3(signature = (*, deep=false))]
+    fn validate(&self, py: Python<'_>, deep: bool) -> PyResult<()> {
+        py.detach(|| self.inner.validate(deep))
+            .map_err(dataset_error)
+    }
+}
+
+fn dataset_error(error: RustDatasetError) -> PyErr {
+    match error {
+        RustDatasetError::VersionMismatch(_) => VersionMismatchError::new_err(error.to_string()),
+        RustDatasetError::Corrupt(_) => CorruptDatasetError::new_err(error.to_string()),
+        _ => DatasetError::new_err(error.to_string()),
+    }
+}
+
 /// Initialize the private `quartors._native` module.
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<PyState>()?;
     module.add_class::<PySearchResult>()?;
+    module.add_class::<PySampleBatch>()?;
+    module.add_class::<PyDataset>()?;
     module.add_function(wrap_pyfunction!(py_transform_action, module)?)?;
     module.add_function(wrap_pyfunction!(encode_states, module)?)?;
     module.add_function(wrap_pyfunction!(validate_mcts_config, module)?)?;
@@ -424,5 +649,14 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<InvalidConfigurationError>(),
     )?;
     module.add("ProtocolError", module.py().get_type::<ProtocolError>())?;
+    module.add("DatasetError", module.py().get_type::<DatasetError>())?;
+    module.add(
+        "VersionMismatchError",
+        module.py().get_type::<VersionMismatchError>(),
+    )?;
+    module.add(
+        "CorruptDatasetError",
+        module.py().get_type::<CorruptDatasetError>(),
+    )?;
     Ok(())
 }

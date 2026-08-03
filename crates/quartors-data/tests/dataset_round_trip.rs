@@ -81,4 +81,15 @@ fn writer_rejects_existing_path_and_empty_close() {
     let writer = DatasetWriter::create(&empty, 2, serde_json::Value::Null).unwrap();
     assert!(matches!(writer.close(), Err(DatasetError::EmptyDataset)));
     fs::remove_dir_all(empty).unwrap();
+
+    let invalid_metadata = temp_path("invalid-metadata");
+    assert!(matches!(
+        DatasetWriter::create(
+            &invalid_metadata,
+            2,
+            serde_json::json!(["not", "a", "mapping"])
+        ),
+        Err(DatasetError::InvalidMetadata)
+    ));
+    assert!(!invalid_metadata.exists());
 }

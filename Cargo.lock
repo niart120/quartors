@@ -628,6 +628,7 @@ dependencies = [
  "quartors-data",
  "quartors-search",
  "quartors-selfplay",
+ "serde_json",
 ]
 
 [[package]]
