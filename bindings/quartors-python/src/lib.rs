@@ -734,10 +734,11 @@ impl PySelfPlaySession {
             .map_err(session_error)
     }
 
-    fn drain_samples(&mut self, max_samples: Option<usize>) -> Option<PySampleBatch> {
+    fn drain_samples(&mut self, max_samples: Option<usize>) -> PyResult<Option<PySampleBatch>> {
         self.inner
             .drain_samples(max_samples)
-            .map(|inner| PySampleBatch { inner })
+            .map(|batch| batch.map(|inner| PySampleBatch { inner }))
+            .map_err(session_error)
     }
 
     fn finish(&self) -> PyResult<PySelfPlaySummary> {
@@ -761,7 +762,8 @@ fn session_error(error: RustSessionError) -> PyErr {
         | RustSessionError::BatchAlreadySubmitted { .. }
         | RustSessionError::UnknownBatch { .. }
         | RustSessionError::EvaluationCountMismatch { .. }
-        | RustSessionError::NotFinished => ProtocolError::new_err(error.to_string()),
+        | RustSessionError::NotFinished
+        | RustSessionError::SessionFailed => ProtocolError::new_err(error.to_string()),
         RustSessionError::RootNoise(_) | RustSessionError::ActionSelection(_) => {
             InvalidConfigurationError::new_err(error.to_string())
         }

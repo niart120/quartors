@@ -24,11 +24,11 @@ fn run_with_batch_size(max_batch_size: usize) -> (usize, quartors_selfplay::Self
             saw_short_batch |= batch.len() < max_batch_size;
             let evaluations = vec![Evaluation::uniform(); batch.len()];
             session.submit_inference(batch.id(), &evaluations).unwrap();
-        } else if let Some(batch) = session.drain_samples(None) {
+        } else if let Some(batch) = session.drain_samples(None).unwrap() {
             samples.extend(batch.into_samples());
         }
     }
-    while let Some(batch) = session.drain_samples(Some(7)) {
+    while let Some(batch) = session.drain_samples(Some(7)).unwrap() {
         samples.extend(batch.into_samples());
     }
     let summary = session.finish().unwrap();

@@ -77,7 +77,7 @@
 | refactor-done | blocking runner が Uniform/Rollout evaluator で指定ゲーム数を完走し、trajectory の actor 視点 value、単一 worker の seed 再現、合法 visits、重複しない game ID、summary を満たす | new / integration | integration | red は `run_blocking` 未定義の compile failure。green は Uniform/Rollout 2 tests。worker 数を利用可能な並列数へ制限し、同じ test で結果不変を確認 |
 | refactor-done | blocking runner が trajectory 数と一致する format v1 dataset を直接確定し、失敗時に完成 dataset を残さない | new / integration | integration | red は API 未定義の compile failure。green は deep validation/count/metadata と既存 path 失敗の2 tests。green後に bounded channel と逐次 append へ変更し、全ゲーム sample の一括保持を除去 |
 | refactor-skipped | external session が zero/uniform dummy evaluation で batch size 1、端数、大 batch を完走し、terminal state を要求へ含めない | new | integration | red は `SelfPlaySession` 未定義の compile failure。green は batch 1/2/128 の3 tests。session scheduler、active game、batch row の責務が分かれており追加 refactor なし |
-| refactor-skipped | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | red は duplicate/unknown batch variant 欠落。green は protocol/value error と訂正 submit 1 test。全行の事前検証と mutation が分離済みで追加 refactor なし |
+| refactor-done | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | red は duplicate/unknown batch variant 欠落。green は protocol/value error と訂正 submit。self-reviewで非回復search error後の操作継続を検出し、FAILED固定と全操作拒否testを追加 |
 | refactor-skipped | active game へ最大32 sample を予約し、buffer 上限で新規 game を停止して drain 後に再開し、最後の sample を全回収できる | edge | integration | 20 games、concurrency 2、buffer 64で停止・上限・再開・完走を1 testで確認。予約式が単一箇所に閉じており追加 refactor なし |
 | refactor-done | Python external session が readonly/C-contiguous の NumPy batch を返し、dummy model で top-level API のみから完走する | new / package | package | red は top-level `SelfPlayConfig` 欠落。green は config、batch/完走、shape/dtype/value error の3 tests。float32/64をPython境界で一括C-contiguous変換し、session lockとoutstanding行数をwrapperへ集約 |
 | refactor-done | Python `DatasetWriter.append()` と `selfplay_to_dataset()` が sample を保存し、blocking 呼出中に GIL を解放する | new / package | package | red は top-level API 欠落。green は append/reopen、異常context incomplete、blocking/GILの3件。writerの所有権をnative `Option`、context確定判断をPythonへ分離 |
@@ -127,6 +127,7 @@
 | `uv run python -m pytest tests/python/test_selfplay.py` | passed | config、NumPy batch/完走、inference errorの3件 |
 | `uv run ruff check ...` / `uv run ty check --no-progress` | passed | Python公開型とstubを含む対象静的gate |
 | `uv run python -m pytest tests/python/test_selfplay.py` | passed | DatasetWriter/blocking/GILを加えた計6件 |
+| `cargo test -p quartors-selfplay --locked` | passed | FAILED状態回帰を加えた計11件 |
 
 ## 10. 先送り事項
 

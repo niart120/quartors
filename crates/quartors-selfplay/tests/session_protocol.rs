@@ -1,4 +1,4 @@
-use quartors_search::{Evaluation, EvaluationError, MctsConfig};
+use quartors_search::{Evaluation, EvaluationError, MctsConfig, SearchError, SearchMachineError};
 use quartors_selfplay::{SelfPlayConfig, SelfPlaySession, SessionError};
 
 fn config(games: u64, concurrent_games: usize, max_buffered_samples: usize) -> SelfPlayConfig {
@@ -107,7 +107,7 @@ fn sample_reservation_stops_new_games_and_drain_resumes_them() {
     assert!(stopped.buffered_samples() <= 64);
     assert_eq!(stopped.active_games(), 0);
 
-    let drained = session.drain_samples(None).unwrap();
+    let drained = session.drain_samples(None).unwrap().unwrap();
     assert!(!drained.is_empty());
     let resumed = next_batch(&mut session, 16);
     assert!(session.progress().games_started() > stopped.games_started());
@@ -125,4 +125,37 @@ fn sample_reservation_stops_new_games_and_drain_resumes_them() {
         }
     }
     assert_eq!(session.finish().unwrap().games_completed(), 20);
+}
+
+#[test]
+fn nonrecoverable_search_error_moves_the_session_to_failed() {
+    let config = SelfPlayConfig::new(1, 1, MctsConfig::new(2, 1.5, Some(2)).unwrap())
+        .unwrap()
+        .with_max_buffered_samples(32)
+        .unwrap();
+    let mut session = SelfPlaySession::new(config);
+    let batch = next_batch(&mut session, 1);
+
+    assert_eq!(
+        session.submit_inference(batch.id(), &[Evaluation::uniform()]),
+        Err(SessionError::Search(SearchMachineError::Search(
+            SearchError::NodeLimitExceeded {
+                max_nodes: 2,
+                required_nodes: 17,
+            }
+        )))
+    );
+    assert_eq!(
+        session.next_inference_batch(1),
+        Err(SessionError::SessionFailed)
+    );
+    assert_eq!(
+        session.submit_inference(batch.id(), &[Evaluation::uniform()]),
+        Err(SessionError::SessionFailed)
+    );
+    assert_eq!(
+        session.drain_samples(None),
+        Err(SessionError::SessionFailed)
+    );
+    assert_eq!(session.finish(), Err(SessionError::SessionFailed));
 }

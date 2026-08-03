@@ -105,7 +105,7 @@ def test_python_inference_shape_dtype_and_value_errors_are_specific() -> None:
 
     session.submit_inference(
         request.id,
-        np.zeros((len(request), 16), dtype=np.float32),
+        np.full((len(request), 16), 1e300, dtype=np.float64),
         np.zeros((len(request),), dtype=np.float32),
     )
 

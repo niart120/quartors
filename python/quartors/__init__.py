@@ -563,6 +563,8 @@ def _inference_array(
     name: str,
     value: object,
     shape: tuple[int, ...],
+    *,
+    clip_finite: bool = False,
 ) -> npt.NDArray[np.float32]:
     if not isinstance(value, np.ndarray):
         raise _invalid_inference_array_error(name, "must be a numpy.ndarray", type(value).__name__)
@@ -570,6 +572,10 @@ def _inference_array(
         raise _invalid_inference_array_error(name, "dtype must be float32 or float64", value.dtype)
     if value.shape != shape:
         raise _invalid_inference_array_error(name, f"shape must be {shape}", value.shape)
+    if clip_finite and value.dtype == np.float64:
+        limit = np.finfo(np.float32).max
+        clipped = np.where(np.isfinite(value), np.clip(value, -limit, limit), value)
+        return np.asarray(clipped, dtype=np.float32, order="C")
     with np.errstate(over="ignore", invalid="ignore"):
         return np.asarray(value, dtype=np.float32, order="C")
 
@@ -642,7 +648,9 @@ class SelfPlaySession:
         expected = self._outstanding_rows
         if expected is None:
             expected = policy_logits.shape[0] if isinstance(policy_logits, np.ndarray) else 0
-        policy = _inference_array("policy_logits", policy_logits, (expected, ACTION_SIZE))
+        policy = _inference_array(
+            "policy_logits", policy_logits, (expected, ACTION_SIZE), clip_finite=True
+        )
         value_array = _inference_array("values", values, (expected,))
         if not self._session_lock.acquire(blocking=False):
             raise _selfplay_running_error()

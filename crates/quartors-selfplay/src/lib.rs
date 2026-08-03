@@ -822,6 +822,8 @@ pub enum SessionError {
     InvalidSearchAction,
     /// Summary was requested before all configured games reached terminal states.
     NotFinished,
+    /// A non-recoverable scheduler or search failure already ended the session.
+    SessionFailed,
     /// A session-local identifier or counter overflowed.
     CounterOverflow,
 }
@@ -856,6 +858,7 @@ impl fmt::Display for SessionError {
                 formatter.write_str("search selected an action rejected by the game state")
             }
             Self::NotFinished => formatter.write_str("self-play session is not finished"),
+            Self::SessionFailed => formatter.write_str("self-play session has failed"),
             Self::CounterOverflow => formatter.write_str("self-play session counter overflowed"),
         }
     }
@@ -984,6 +987,7 @@ pub struct SelfPlaySession {
     next_batch_id: u64,
     outstanding: Option<OutstandingBatch>,
     last_submitted_batch: Option<u64>,
+    failed: Option<SessionError>,
 }
 
 impl SelfPlaySession {
@@ -999,6 +1003,7 @@ impl SelfPlaySession {
             next_batch_id: 1,
             outstanding: None,
             last_submitted_batch: None,
+            failed: None,
         }
     }
 
@@ -1032,6 +1037,7 @@ impl SelfPlaySession {
         &mut self,
         max_batch_size: usize,
     ) -> Result<Option<InferenceBatch>, SessionError> {
+        self.ensure_operational()?;
         if max_batch_size == 0 {
             return Err(SessionError::ZeroMaxBatchSize);
         }
@@ -1040,19 +1046,23 @@ impl SelfPlaySession {
         }
 
         loop {
-            self.start_games()?;
+            if let Err(error) = self.start_games() {
+                return Err(self.fail(error));
+            }
             let mut completed_any = false;
             let mut index = 0;
             while index < self.active.len() {
-                if let Some(game) = self.active[index].advance(self.config)? {
-                    self.summary
-                        .record(&game)
-                        .map_err(|_| SessionError::CounterOverflow)?;
-                    self.buffered.extend(game.samples);
-                    self.active.remove(index);
-                    completed_any = true;
-                } else {
-                    index += 1;
+                match self.active[index].advance(self.config) {
+                    Ok(Some(game)) => {
+                        if self.summary.record(&game).is_err() {
+                            return Err(self.fail(SessionError::CounterOverflow));
+                        }
+                        self.buffered.extend(game.samples);
+                        self.active.remove(index);
+                        completed_any = true;
+                    }
+                    Ok(None) => index += 1,
+                    Err(error) => return Err(self.fail(error)),
                 }
             }
             if completed_any {
@@ -1096,6 +1106,7 @@ impl SelfPlaySession {
         batch_id: u64,
         evaluations: &[Evaluation],
     ) -> Result<(), SessionError> {
+        self.ensure_operational()?;
         let outstanding = match self.outstanding.as_ref() {
             Some(outstanding) => outstanding,
             None if self.last_submitted_batch == Some(batch_id) => {
@@ -1138,11 +1149,15 @@ impl SelfPlaySession {
                 .iter_mut()
                 .find(|game| game.game_id == game_id)
                 .ok_or(SessionError::InvalidSearchAction)?;
-            game.search
+            let submitted = game
+                .search
                 .as_mut()
                 .ok_or(SessionError::InvalidSearchAction)?
                 .submit_evaluations(request_id, std::slice::from_ref(evaluation))
-                .map_err(SessionError::Search)?;
+                .map_err(SessionError::Search);
+            if let Err(error) = submitted {
+                return Err(self.fail(error));
+            }
             game.waiting = None;
         }
         self.outstanding = None;
@@ -1151,21 +1166,25 @@ impl SelfPlaySession {
     }
 
     /// Remove up to `max_samples` finalized samples from the bounded buffer.
-    #[must_use]
-    pub fn drain_samples(&mut self, max_samples: Option<usize>) -> Option<SampleBatch> {
+    pub fn drain_samples(
+        &mut self,
+        max_samples: Option<usize>,
+    ) -> Result<Option<SampleBatch>, SessionError> {
+        self.ensure_operational()?;
         let count = max_samples
             .unwrap_or(self.buffered.len())
             .min(self.buffered.len());
         if count == 0 {
-            return None;
+            return Ok(None);
         }
-        Some(SampleBatch::from_samples(
+        Ok(Some(SampleBatch::from_samples(
             self.buffered.drain(..count).collect(),
-        ))
+        )))
     }
 
     /// Return the final summary after every configured game completes.
     pub fn finish(&self) -> Result<SelfPlaySummary, SessionError> {
+        self.ensure_operational()?;
         if !self.is_finished() {
             return Err(SessionError::NotFinished);
         }
@@ -1196,6 +1215,19 @@ impl SelfPlaySession {
             self.active.push(ActiveGame::new(self.config, game_id));
         }
         Ok(())
+    }
+
+    fn ensure_operational(&self) -> Result<(), SessionError> {
+        if self.failed.is_some() {
+            Err(SessionError::SessionFailed)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn fail(&mut self, error: SessionError) -> SessionError {
+        self.failed = Some(error);
+        error
     }
 }
 
