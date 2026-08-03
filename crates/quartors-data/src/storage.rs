@@ -387,10 +387,9 @@ impl Dataset {
                     sample
                         .validate()
                         .map_err(|error| DatasetError::Corrupt(error.to_string()))?;
-                    game_ids
-                        .as_mut()
-                        .expect("deep validation initializes game IDs")
-                        .insert(sample.game_id());
+                    if let Some(game_ids) = &mut game_ids {
+                        game_ids.insert(sample.game_id());
+                    }
                 }
             }
             total = total
@@ -429,7 +428,11 @@ impl Dataset {
                 let mut record = [0_u8; RECORD_SIZE];
                 file.read_exact(&mut record)
                     .map_err(|source| io_error("read sample record", &path, source))?;
-                samples.push(decode_record(&record).map_err(map_format_error)?);
+                let sample = decode_record(&record).map_err(map_format_error)?;
+                sample
+                    .validate()
+                    .map_err(|error| DatasetError::Corrupt(error.to_string()))?;
+                samples.push(sample);
             }
         }
         Ok(samples)

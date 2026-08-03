@@ -160,3 +160,30 @@ fn deep_validation_rejects_illegal_visits_even_with_matching_checksum() {
 
     fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn batch_read_rejects_decodable_terminal_sample_instead_of_exposing_it() {
+    let path = create_dataset("terminal-sample");
+    let terminal = [0, 0, 1, 1, 2, 2, 3, 3]
+        .into_iter()
+        .fold(State::initial(Player::P0), |state, action| {
+            state.apply(Action::try_from(action).unwrap()).unwrap()
+        });
+    assert!(terminal.is_terminal());
+
+    let shard = path.join("shards/000000.qds");
+    let mut bytes = fs::read(&shard).unwrap();
+    bytes[32..56].copy_from_slice(&terminal.encode_v1());
+    fs::write(&shard, &bytes).unwrap();
+    let mut value = manifest(&path);
+    value["shards"][0]["sha256"] = format!("{:x}", Sha256::digest(&bytes)).into();
+    write_manifest(&path, &value);
+
+    let dataset = Dataset::open(&path).unwrap();
+    assert!(matches!(
+        dataset.iter_batches(1),
+        Err(DatasetError::Corrupt(_))
+    ));
+
+    fs::remove_dir_all(path).unwrap();
+}
