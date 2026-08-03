@@ -4,6 +4,8 @@ use std::error::Error;
 use std::fmt;
 
 use quartors_core::{ACTION_SIZE, LegalActions, State};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 
 /// A validated configuration for one MCTS search.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,6 +186,8 @@ pub enum EvaluationError {
     },
     /// A probability distribution was requested for an empty legal-action set.
     NoLegalActions,
+    /// A legal-action iterator produced an action rejected by the state.
+    InvalidRolloutState,
 }
 
 impl fmt::Display for EvaluationError {
@@ -211,6 +215,9 @@ impl fmt::Display for EvaluationError {
                 "value for state {state_index} must be within [-1, 1]"
             ),
             Self::NoLegalActions => formatter.write_str("state has no legal actions"),
+            Self::InvalidRolloutState => {
+                formatter.write_str("rollout state rejected one of its reported legal actions")
+            }
         }
     }
 }
@@ -219,6 +226,9 @@ impl Error for EvaluationError {}
 
 /// Evaluate a batch of non-terminal states without crossing a Python boundary.
 pub trait BatchEvaluator {
+    /// Reset any evaluator-owned random stream for a new search.
+    fn reseed(&mut self, _seed: u64) {}
+
     /// Fill one evaluation for every input state.
     ///
     /// # Errors
@@ -247,6 +257,134 @@ impl BatchEvaluator for UniformEvaluator {
                 return Err(EvaluationError::TerminalState { state_index });
             }
             *output = Evaluation::uniform();
+        }
+        Ok(())
+    }
+}
+
+/// Invalid random-rollout evaluator configuration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RolloutConfigError {
+    /// At least one rollout is required for each leaf.
+    ZeroRolloutsPerLeaf,
+    /// A rollout must be allowed to apply at least one action.
+    ZeroRolloutLimit,
+}
+
+impl fmt::Display for RolloutConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroRolloutsPerLeaf => {
+                formatter.write_str("rollouts_per_leaf must be at least 1")
+            }
+            Self::ZeroRolloutLimit => formatter.write_str("rollout_limit must be at least 1"),
+        }
+    }
+}
+
+impl Error for RolloutConfigError {}
+
+/// A seeded evaluator that averages uniformly random legal playouts.
+#[derive(Clone, Debug)]
+pub struct RolloutEvaluator {
+    rollouts_per_leaf: u32,
+    rollout_limit: u8,
+    rng: ChaCha8Rng,
+}
+
+impl RolloutEvaluator {
+    /// Construct a rollout evaluator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RolloutConfigError`] when either work limit is zero.
+    pub fn new(rollouts_per_leaf: u32, rollout_limit: u8) -> Result<Self, RolloutConfigError> {
+        if rollouts_per_leaf == 0 {
+            return Err(RolloutConfigError::ZeroRolloutsPerLeaf);
+        }
+        if rollout_limit == 0 {
+            return Err(RolloutConfigError::ZeroRolloutLimit);
+        }
+        Ok(Self {
+            rollouts_per_leaf,
+            rollout_limit,
+            rng: ChaCha8Rng::seed_from_u64(0),
+        })
+    }
+
+    /// Return the number of playouts averaged for each leaf.
+    #[must_use]
+    pub const fn rollouts_per_leaf(&self) -> u32 {
+        self.rollouts_per_leaf
+    }
+
+    /// Return the maximum actions applied by one playout.
+    #[must_use]
+    pub const fn rollout_limit(&self) -> u8 {
+        self.rollout_limit
+    }
+
+    fn rollout_value(&mut self, leaf: State) -> Result<f32, EvaluationError> {
+        let leaf_actor = leaf
+            .actor()
+            .ok_or(EvaluationError::TerminalState { state_index: 0 })?;
+        let mut state = leaf;
+        for _ in 0..self.rollout_limit {
+            if let Some(outcome) = state.outcome() {
+                return Ok(outcome.value_for(leaf_actor));
+            }
+            let legal_actions = state.legal_actions();
+            if legal_actions.is_empty() {
+                return Err(EvaluationError::NoLegalActions);
+            }
+            let selected = self.rng.random_range(0..legal_actions.len());
+            let action = legal_actions
+                .into_iter()
+                .nth(selected)
+                .ok_or(EvaluationError::NoLegalActions)?;
+            state = state
+                .apply(action)
+                .map_err(|_| EvaluationError::InvalidRolloutState)?;
+        }
+        Ok(state
+            .outcome()
+            .map_or(0.0, |outcome| outcome.value_for(leaf_actor)))
+    }
+}
+
+impl Default for RolloutEvaluator {
+    fn default() -> Self {
+        Self {
+            rollouts_per_leaf: 1,
+            rollout_limit: 32,
+            rng: ChaCha8Rng::seed_from_u64(0),
+        }
+    }
+}
+
+impl BatchEvaluator for RolloutEvaluator {
+    fn reseed(&mut self, seed: u64) {
+        self.rng = ChaCha8Rng::seed_from_u64(seed);
+    }
+
+    fn evaluate_batch(
+        &mut self,
+        states: &[State],
+        outputs: &mut [Evaluation],
+    ) -> Result<(), EvaluationError> {
+        validate_batch_shape(states, outputs)?;
+        for (state_index, (state, output)) in states.iter().zip(outputs).enumerate() {
+            if state.is_terminal() {
+                return Err(EvaluationError::TerminalState { state_index });
+            }
+            let mut value_sum = 0.0;
+            for _ in 0..self.rollouts_per_leaf {
+                value_sum += self.rollout_value(*state)?;
+            }
+            *output = Evaluation {
+                policy_logits: [0.0; ACTION_SIZE],
+                value_for_actor: value_sum / self.rollouts_per_leaf as f32,
+            };
         }
         Ok(())
     }
