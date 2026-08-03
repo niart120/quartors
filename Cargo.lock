@@ -613,10 +613,12 @@ dependencies = [
 name = "quartors-data"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "quartors-core",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]

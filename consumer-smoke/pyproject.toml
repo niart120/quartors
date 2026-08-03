@@ -1,0 +1,11 @@
+[project]
+name = "quartors-consumer-smoke"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = [
+    "quartors==0.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+

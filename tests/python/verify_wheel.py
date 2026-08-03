@@ -99,6 +99,18 @@ def main() -> None:
             ]
         )
         run_checked([str(python), "-I", str(ROOT / "tests/python/wheel_arena_smoke.py")])
+        run_checked(
+            [
+                str(python),
+                "-I",
+                "-m",
+                "pytest",
+                str(ROOT / "consumer-smoke/tests"),
+                "-q",
+                "--basetemp",
+                str(temp / "consumer-pytest"),
+            ]
+        )
 
 
 if __name__ == "__main__":
