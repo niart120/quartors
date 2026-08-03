@@ -87,15 +87,25 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["uv", "run", "pytest", "tests/python"],
-    justification = "Run the Python package test suite.",
-    match = ["uv run pytest tests/python"],
+    pattern = ["uv", "run", "pytest"],
+    decision = "allow",
+    justification = "Run pytest outside the Windows sandbox to preserve the interactive user identity and temporary-directory ACLs.",
+    match = [
+        "uv run pytest",
+        "uv run pytest -q",
+        "uv run pytest tests/python",
+        "uv run pytest tests/python/test_core.py -q",
+    ],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", "python", "-m", "pytest", "tests/python"],
-    justification = "Run the Python package test suite through the selected interpreter.",
-    match = ["uv run python -m pytest tests/python"],
+    pattern = ["uv", "run", "python", "-m", "pytest"],
+    decision = "allow",
+    justification = "Run pytest outside the Windows sandbox through the selected interpreter.",
+    match = [
+        "uv run python -m pytest",
+        "uv run python -m pytest tests/python",
+    ],
 )
 
 prefix_rule(

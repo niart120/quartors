@@ -358,6 +358,16 @@ fuzz対象を変更した場合は、対応するfuzz smokeを実行する。
 
 コマンドがまだリポジトリに実装されていない段階では、無言で省略せず、未整備の理由と代替検証を記録する。
 
+### Codex からのコマンド実行
+
+Windows の sandbox 内では、GitHub CLI の認証情報やネットワーク経路が通常ユーザーの実行環境と異なり、一時ディレクトリの ACL もテスト結果へ影響する。この環境差を認証失敗や製品コードの不具合と誤認しないため、Codex は次の規則に従う。
+
+- `gh` コマンドは初回から sandbox 外で実行する。sandbox 内で失敗させてから再実行しない
+- `uv run pytest` と `uv run python -m pytest` は初回から sandbox 外で実行する
+- `gh` の sandbox 内での接続失敗を、認証期限切れと判定しない
+- pytest の一時ディレクトリに対するアクセス拒否を、テスト対象コードの失敗と判定しない
+- sandbox 外で実行しても、remote write、PR の作成・マージ、workflow dispatch、release 操作に必要な承認は省略しない
+
 ## 12. 性能変更
 
 性能を理由に変更する場合、変更前後の同一benchmarkを示す。
