@@ -108,7 +108,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 | `bindings/quartors-python/` | modify | M2 PyO3/NumPy binding、GIL解放、error変換 |
 | `python/quartors/` | modify | top-level re-exportとstub |
 | `tests/python/` | modify/new | M2 public API、array、GIL、wheel smoke |
-| `spec/wip/unit_003/` | new | M2 作業記録。完了時に `spec/complete` へ移動 |
+| `spec/complete/unit_003/` | new | 完了した M2 作業記録 |
 
 ## 9. 検証
 
@@ -130,7 +130,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 | `uv run maturin build --release --locked` / `uv run --isolated --python 3.14 maturin build --release --locked` | passed | CPython 3.13/3.14 release wheel生成 |
 | CPython 3.13/3.14 isolated wheel smoke | passed | top-level MctsConfig/RolloutEvaluator/Mcts/SearchResult/ProtocolError、uint32/float32配列、32 simulationsをprivate moduleなしで確認 |
 | wheel member inspection | passed | `__init__.py`、native extension、`_native.pyi`、`py.typed`、METADATA、license、SBOMを両wheelで確認 |
-| GitHub required checks | not run | PR作成後に確認する |
+| GitHub required checks | passed | PR #4 の CI run #11 (`30776821546`) が成功 |
 
 ## 10. 先送り事項
 
