@@ -1,0 +1,110 @@
+# M7 統合・配布仕様書
+
+## 1. 概要
+
+### 1.1 目的
+
+`quartors 0.1.0` を、リポジトリ外の Python consumer が build 済み wheel だけから利用できる状態にする。release artifact、品質証拠、公開手順を再現可能にし、production 公開直前までの M7 契約を固定する。
+
+### 1.2 起点 / source
+
+| source | 内容 | path |
+|---|---|---|
+| user request | M7 を Agentic SDD で実施し、論理単位で commit して PR merge/cleanup まで完了する | current turn |
+| roadmap | consumer fixture、release artifacts、品質 gate、受入シナリオ、出口条件 | `spec/initial/roadmap.md` M7 |
+| architecture | CPython 3.13 以上の OS 別 wheel、private-free consumer、PyO3 末端配置 | `spec/initial/architecture.md` 10章、11章、13.6節 |
+| M6 | 公開 API、型情報、wheel clean-install の完了境界 | `spec/complete/unit_014/M6_PYTHON_API.md` |
+
+### 1.3 use case
+
+| actor / boundary | 入力または状態 | 期待する観測結果 | 制約 |
+|---|---|---|---|
+| external consumer | build 済み wheel | Core、探索、外部 self-play、dataset、外部 Arena の一連の利用が成功する | workspace path、`quartors._native`、repo test helper、未公開 crate を参照しない |
+| release maintainer | `v0.1.0` candidate | Linux/macOS/Windows、CPython 3.13/3.14 の wheel、sdist、checksum、docs、fixture を生成できる | Trusted Publisher を使い、local credential upload はしない |
+| reviewer | source tree と release candidate | metadata、license、format fixture、README example、性能 baseline、safety gate の証拠を再実行できる | 未実行の公開結果を成功と記録しない |
+
+## 2. 対象範囲
+
+- 独立した `consumer-smoke` project と wheel-only end-to-end test。
+- README の公開例を consumer test と同じ実行可能コードへ揃える。
+- wheel、sdist、sdist 再 build、package contents、metadata、license の検証。
+- Linux、macOS、Windows と CPython 3.13/3.14 の release wheel matrix。
+- checksum、changelog、API docs、format v1 fixture を含む release artifact workflow。
+- Miri または sanitizer、fuzz smoke、dependency license、benchmark baseline の再現手順と証拠。
+- `spec/publishing.md` を正本とする TestPyPI/PyPI Trusted Publisher runbook。
+
+## 3. 対象外
+
+- 強化学習モデル、学習 loop、外部 framework 接続。
+- `abi3` wheel、CPython 3.12 以下、PyPy。
+- 公開 API、dataset format、observation/action encoding の変更。
+- 現在の turn で明示承認されていない production tag 作成と PyPI 公開。
+- 専用 benchmark runner がない状態での絶対性能値による CI fail 判定。
+
+## 4. 関連 docs
+
+- `AGENTS.md`
+- `spec/initial/roadmap.md`
+- `spec/initial/api.md`
+- `spec/initial/architecture.md`
+- `spec/complete/unit_014/M6_PYTHON_API.md`
+
+## 5. 振る舞い仕様
+
+| 振る舞い | 入力・状態 | 期待結果 | 備考 |
+|---|---|---|---|
+| wheel-only consumer | clean environment と current-interpreter wheel | M7 acceptance scenario が public import だけで完走する | dataset は consumer の temporary path に書く |
+| source artifact | repository checkout | sdist を生成し、その sdist から wheel を再構築できる | repository-local build output に依存しない |
+| release bundle | version tag candidate | platform wheel、sdist、checksum、changelog、API docs、format fixture を artifact として取得できる | version/tag mismatch を拒否する |
+| package contract | wheel/sdist metadata | name/version/Python/license/typed marker/native extension が正しい | `quartors 0.1.0`, Python `>=3.13`, MIT |
+| safety and dependency gate | core/data と locked dependencies | Miri または sanitizer、fuzz smoke、license policy が成功する | 適用不能範囲は理由を記録する |
+| performance evidence | release candidate commit | core/search/selfplay/data/Python-Rust transfer の baseline と実行条件を保存する | 絶対値を CI threshold にしない |
+| publication | approved production tag | Trusted Publisher workflow だけが PyPI を更新する | 明示承認まで未実行 |
+
+## 6. TDD Test List
+
+| status | item | type | layer | notes |
+|---|---|---|---|---|
+| todo | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | README example も同じ公開契約で実行する |
+| todo | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | license、typed files、format v1 fixture を含む |
+| todo | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | Trusted Publisher と runbook を同期する |
+| todo | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | benchmark は非 blocking baseline |
+| todo | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | production publish は stop condition として区別する |
+
+## 7. 設計メモ
+
+- M6 の `tests/python/verify_wheel.py` は repository tests を clean venv で再利用する。M7 consumer はそれと分離し、独自の `pyproject.toml` と test だけを wheel へ向ける。
+- release workflow は build と publish を分離する。pull request では artifact build/inspection、production publish は `v*` tag と GitHub environment approvalの両方を要求する。
+- package version は `pyproject.toml`、Cargo workspace/binding、Python build info、tag を照合する。
+
+## 8. 対象ファイル
+
+| path | change | 内容 |
+|---|---|---|
+| `consumer-smoke/` | new | 独立 consumer project と end-to-end test |
+| `tests/release/` | new | artifact、metadata、workflow、README 契約検証 |
+| `scripts/` | new | release/consumer/benchmark の再現可能な検証器 |
+| `.github/workflows/` | modify / new | CI の M7 gate と release artifact/publish workflow |
+| `README.md`, `CHANGELOG.md`, `spec/publishing.md` | modify / new | 利用例、変更履歴、公開 runbook |
+| `benches/` と対象 crate benchmark | modify | baseline と不足測定面 |
+| `spec/wip/unit_015/` | new | scope、TDD、検証証拠 |
+
+## 9. 検証
+
+| command | result | notes |
+|---|---|---|
+| target tests per TDD item | not run | red/green を項目ごとに記録する |
+| Rust/Python/package/release gates | not run | final self-review で集約する |
+| production tag / PyPI publish | not run | current-turn explicit approval がないため stop condition |
+
+## 10. 先送り事項
+
+- production tag と PyPI 公開は、release PR merge 後に明示承認を得て `pypi-release` で行う。
+- 専用 benchmark runner と回帰閾値は、安定した runner を用意した後の work unit とする。
+
+## 11. チェックリスト
+
+- [x] 対象範囲と対象外を確認した
+- [x] TDD Test List を更新した
+- [ ] 検証結果または未実行理由を記録した
+- [x] package / release / public API に触れる場合の gate を記録した
