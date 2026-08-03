@@ -100,6 +100,22 @@ fn opening_detects_truncated_shard_and_manifest_count_mismatch() {
 }
 
 #[test]
+fn deep_validation_detects_manifest_game_count_mismatch() {
+    let path = create_dataset("game-count-mismatch");
+    let mut value = manifest(&path);
+    value["game_count"] = 2.into();
+    write_manifest(&path, &value);
+
+    let dataset = Dataset::open(&path).unwrap();
+    assert!(matches!(
+        dataset.validate(true),
+        Err(DatasetError::Corrupt(_))
+    ));
+
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn opening_distinguishes_unknown_version_and_incomplete_manifest() {
     let unknown = create_dataset("unknown-version");
     let mut value = manifest(&unknown);

@@ -348,6 +348,7 @@ impl Dataset {
     /// Validate structure, and optionally checksums and semantic sample invariants.
     pub fn validate(&self, deep: bool) -> Result<(), DatasetError> {
         let mut total = 0_u64;
+        let mut game_ids = deep.then(HashSet::new);
         for (index, shard) in self.manifest.shards.iter().enumerate() {
             validate_shard_path(index, &shard.path)?;
             let path = self.root.join(Path::new(&shard.path));
@@ -382,10 +383,14 @@ impl Dataset {
                     )));
                 }
                 for record in bytes[HEADER_SIZE..].chunks_exact(RECORD_SIZE) {
-                    decode_record(record)
-                        .map_err(map_format_error)?
+                    let sample = decode_record(record).map_err(map_format_error)?;
+                    sample
                         .validate()
                         .map_err(|error| DatasetError::Corrupt(error.to_string()))?;
+                    game_ids
+                        .as_mut()
+                        .expect("deep validation initializes game IDs")
+                        .insert(sample.game_id());
                 }
             }
             total = total
@@ -396,6 +401,15 @@ impl Dataset {
             return Err(DatasetError::Corrupt(format!(
                 "manifest sample count {} differs from shard total {total}",
                 self.manifest.sample_count
+            )));
+        }
+        if let Some(game_ids) = game_ids
+            && game_ids.len() as u64 != self.manifest.game_count
+        {
+            return Err(DatasetError::Corrupt(format!(
+                "manifest game count {} differs from record total {}",
+                self.manifest.game_count,
+                game_ids.len()
             )));
         }
         Ok(())
