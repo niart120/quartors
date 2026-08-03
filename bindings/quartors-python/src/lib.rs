@@ -768,6 +768,7 @@ fn session_error(error: RustSessionError) -> PyErr {
             InvalidConfigurationError::new_err(error.to_string())
         }
         RustSessionError::Search(_)
+        | RustSessionError::InferenceBatch(_)
         | RustSessionError::Sample(_)
         | RustSessionError::InvalidSearchAction
         | RustSessionError::CounterOverflow => QuartorsError::new_err(error.to_string()),

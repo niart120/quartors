@@ -85,7 +85,7 @@
 - Arena は game ごとに state、A/B の role、pair/role 由来 seed、必要なら `SearchMachine` を所有する。
 - Random は state の legal action を seeded に選ぶ。Rollout MCTS と external MCTS は `SearchResult::select_action(0.0, seed)` を使い、最大 visit action を選ぶ。
 - 組み込み MCTS は `Mcts::search()`、外部 MCTS は root noise なしの `SearchMachine::new()` を使う。
-- `InferenceBatch` と `Evaluation` は `quartors-search` の型を再利用し、Arena crate へ NumPy/PyO3 型を入れない。
+- `InferenceBatch` と `Evaluation` は `quartors-search` の型を再利用し、Arena crate へ NumPy/PyO3 型を入れない。M4 で selfplay に置かれていた batch 型は、既存の re-export を維持したまま search へ移す。
 - blocking と session は role schedule と result accumulator を共有する。external agent を含む blocking 呼出は明示的に拒否する。
 - `quartors-arena` の通常依存は `quartors-core`、`quartors-search`、乱数実装だけに限定する。
 
