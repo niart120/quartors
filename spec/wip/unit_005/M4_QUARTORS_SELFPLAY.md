@@ -75,7 +75,7 @@
 |---|---|---|---|---|
 | refactor-skipped | config と温度 schedule が境界を検証し、M4 の全設定を不正状態なしで保持する | new / edge | unit | red は `SelfPlayConfig` 未定義の compile failure。green は境界・既定値・builder/accessor 1 test。設定型だけで責務が閉じており追加 refactor なし |
 | refactor-done | blocking runner が Uniform/Rollout evaluator で指定ゲーム数を完走し、trajectory の actor 視点 value、単一 worker の seed 再現、合法 visits、重複しない game ID、summary を満たす | new / integration | integration | red は `run_blocking` 未定義の compile failure。green は Uniform/Rollout 2 tests。worker 数を利用可能な並列数へ制限し、同じ test で結果不変を確認 |
-| todo | blocking runner が trajectory 数と一致する format v1 dataset を直接確定し、失敗時に完成 dataset を残さない | new / integration | integration | `quartors-data` writer 接続 |
+| refactor-done | blocking runner が trajectory 数と一致する format v1 dataset を直接確定し、失敗時に完成 dataset を残さない | new / integration | integration | red は API 未定義の compile failure。green は deep validation/count/metadata と既存 path 失敗の2 tests。green後に bounded channel と逐次 append へ変更し、全ゲーム sample の一括保持を除去 |
 | todo | external session が zero/uniform dummy evaluation で batch size 1、端数、大 batch を完走し、terminal state を要求へ含めない | new | integration | `SearchMachine` を game ごとに所有 |
 | todo | outstanding batch、ID、行数、NaN/Inf、value 範囲、finish 時期の違反を拒否し、訂正可能な入力では request を維持する | edge / regression | integration | protocol と invalid inference を区別 |
 | todo | active game へ最大32 sample を予約し、buffer 上限で新規 game を停止して drain 後に再開し、最後の sample を全回収できる | edge | integration | bounded queue の証拠 |
@@ -120,6 +120,7 @@
 | `cargo test -p quartors-selfplay --locked` | passed | config の境界・既定値・温度 schedule 1 test |
 | `cargo clippy -p quartors-selfplay --all-targets --locked -- -D warnings` | passed | 最初の Rust cycle |
 | `cargo test -p quartors-selfplay --locked` | passed | config 1件、blocking Uniform/Rollout 2件 |
+| `cargo test -p quartors-selfplay --locked` | passed | dataset 完成/失敗2件を加えた計5件。逐次書込 refactor 後も通過 |
 
 ## 10. 先送り事項
 

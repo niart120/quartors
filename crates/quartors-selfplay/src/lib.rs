@@ -2,13 +2,13 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc,
 };
-use std::{error::Error, fmt, thread};
+use std::{error::Error, fmt, path::Path, thread};
 
 use quartors_core::{MAX_PLIES, Outcome, Player, State};
-use quartors_data::{SampleError, TrainingSample};
+use quartors_data::{DatasetError, DatasetWriter, SampleError, TrainingSample};
 use quartors_search::{
     ActionSelectionError, BatchEvaluator, Mcts, MctsConfig, RootNoise, RootNoiseError, SearchError,
 };
@@ -388,6 +388,39 @@ impl Error for SelfPlayError {
     }
 }
 
+/// Dataset creation or self-play failed before publication completed.
+#[derive(Debug)]
+pub enum SelfPlayDatasetError {
+    /// Game generation failed.
+    SelfPlay(SelfPlayError),
+    /// Dataset creation, append, or finalization failed.
+    Dataset(DatasetError),
+}
+
+impl fmt::Display for SelfPlayDatasetError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SelfPlay(error) => write!(formatter, "self-play failed: {error}"),
+            Self::Dataset(error) => write!(formatter, "dataset output failed: {error}"),
+        }
+    }
+}
+
+impl Error for SelfPlayDatasetError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::SelfPlay(error) => Some(error),
+            Self::Dataset(error) => Some(error),
+        }
+    }
+}
+
+impl From<SelfPlayError> for SelfPlayDatasetError {
+    fn from(error: SelfPlayError) -> Self {
+        Self::SelfPlay(error)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct PendingSample {
     state: State,
@@ -417,25 +450,79 @@ pub fn run_blocking<E>(
 where
     E: BatchEvaluator + Clone + Send,
 {
+    let mut games = Vec::new();
+    run_games(config, evaluator, |game| {
+        games.push(game);
+        Ok::<(), SelfPlayError>(())
+    })?;
+    games.sort_unstable_by_key(|game| game.game_id);
+    build_output(games)
+}
+
+/// Generate blocking self-play games and publish them as one format-v1 dataset.
+///
+/// The destination must not already exist. Dataset publication remains incomplete if game
+/// generation, sample append, or finalization fails.
+///
+/// # Errors
+///
+/// Returns [`SelfPlayDatasetError`] for game-generation and dataset-storage failures.
+pub fn selfplay_to_dataset<E>(
+    output_path: impl AsRef<Path>,
+    config: SelfPlayConfig,
+    evaluator: E,
+    shard_samples: usize,
+    metadata: serde_json::Value,
+) -> Result<SelfPlaySummary, SelfPlayDatasetError>
+where
+    E: BatchEvaluator + Clone + Send,
+{
+    let mut writer = DatasetWriter::create(output_path, shard_samples, metadata)
+        .map_err(SelfPlayDatasetError::Dataset)?;
+    let mut summary = SummaryAccumulator::default();
+    run_games(config, evaluator, |game| {
+        summary.record(&game)?;
+        for sample in game.samples {
+            writer
+                .append(sample)
+                .map_err(SelfPlayDatasetError::Dataset)?;
+        }
+        Ok::<(), SelfPlayDatasetError>(())
+    })?;
+    writer.close().map_err(SelfPlayDatasetError::Dataset)?;
+    summary.finish().map_err(SelfPlayDatasetError::SelfPlay)
+}
+
+fn run_games<E, F, T>(config: SelfPlayConfig, evaluator: E, mut consume: F) -> Result<(), T>
+where
+    E: BatchEvaluator + Clone + Send,
+    F: FnMut(GameResult) -> Result<(), T>,
+    T: From<SelfPlayError>,
+{
     let next_game = Arc::new(AtomicU64::new(0));
-    let (sender, receiver) = mpsc::channel();
+    let cancelled = Arc::new(AtomicBool::new(false));
     let available_workers = thread::available_parallelism().map_or(1, usize::from);
     let worker_count = config.concurrent_games().min(available_workers);
+    let (sender, receiver) = mpsc::sync_channel(worker_count);
 
-    thread::scope(|scope| -> Result<(), SelfPlayError> {
+    thread::scope(|scope| {
         let mut workers = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             let next_game = Arc::clone(&next_game);
+            let cancelled = Arc::clone(&cancelled);
             let sender = sender.clone();
             let evaluator = evaluator.clone();
             workers.push(scope.spawn(move || {
-                loop {
+                while !cancelled.load(Ordering::Relaxed) {
                     let game_id = next_game.fetch_add(1, Ordering::Relaxed);
                     if game_id >= config.games() {
                         break;
                     }
                     let result = run_one_game(config, evaluator.clone(), game_id);
                     let failed = result.is_err();
+                    if failed {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
                     if sender.send(result).is_err() || failed {
                         break;
                     }
@@ -443,20 +530,40 @@ where
             }));
         }
         drop(sender);
+
+        let mut completed = 0_u64;
+        let mut failure = None;
+        while let Ok(result) = receiver.recv() {
+            if failure.is_some() {
+                continue;
+            }
+            match result {
+                Ok(game) => match consume(game) {
+                    Ok(()) => completed += 1,
+                    Err(error) => {
+                        cancelled.store(true, Ordering::Relaxed);
+                        failure = Some(error);
+                    }
+                },
+                Err(error) => {
+                    cancelled.store(true, Ordering::Relaxed);
+                    failure = Some(T::from(error));
+                }
+            }
+        }
         for worker in workers {
-            worker.join().map_err(|_| SelfPlayError::WorkerPanicked)?;
+            if worker.join().is_err() && failure.is_none() {
+                failure = Some(T::from(SelfPlayError::WorkerPanicked));
+            }
+        }
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        if completed != config.games() {
+            return Err(T::from(SelfPlayError::WorkerPanicked));
         }
         Ok(())
-    })?;
-
-    let mut games = receiver
-        .into_iter()
-        .collect::<Result<Vec<_>, SelfPlayError>>()?;
-    games.sort_unstable_by_key(|game| game.game_id);
-    if games.len() != usize::try_from(config.games()).map_err(|_| SelfPlayError::CounterOverflow)? {
-        return Err(SelfPlayError::WorkerPanicked);
-    }
-    build_output(games)
+    })
 }
 
 fn run_one_game<E>(
@@ -515,34 +622,65 @@ where
 }
 
 fn build_output(games: Vec<GameResult>) -> Result<SelfPlayOutput, SelfPlayError> {
-    let games_completed = u64::try_from(games.len()).map_err(|_| SelfPlayError::CounterOverflow)?;
-    let mut p0_wins = 0_u64;
-    let mut p1_wins = 0_u64;
-    let mut draws = 0_u64;
-    let mut total_plies = 0_u64;
+    let mut summary = SummaryAccumulator::default();
     let samples_generated = games.iter().map(|game| game.samples.len()).sum();
     let mut samples = Vec::with_capacity(samples_generated);
 
     for game in games {
-        match game.outcome {
-            Outcome::P0Win => p0_wins += 1,
-            Outcome::P1Win => p1_wins += 1,
-            Outcome::Draw => draws += 1,
-        }
-        total_plies += u64::from(game.terminal_ply);
+        summary.record(&game)?;
         samples.extend(game.samples);
     }
     Ok(SelfPlayOutput {
         samples,
-        summary: SelfPlaySummary {
-            games_completed,
-            samples_generated,
-            p0_wins,
-            p1_wins,
-            draws,
-            average_plies: total_plies as f32 / games_completed as f32,
-        },
+        summary: summary.finish()?,
     })
+}
+
+#[derive(Default)]
+struct SummaryAccumulator {
+    games_completed: u64,
+    samples_generated: usize,
+    p0_wins: u64,
+    p1_wins: u64,
+    draws: u64,
+    total_plies: u64,
+}
+
+impl SummaryAccumulator {
+    fn record(&mut self, game: &GameResult) -> Result<(), SelfPlayError> {
+        self.games_completed = self
+            .games_completed
+            .checked_add(1)
+            .ok_or(SelfPlayError::CounterOverflow)?;
+        self.samples_generated = self
+            .samples_generated
+            .checked_add(game.samples.len())
+            .ok_or(SelfPlayError::CounterOverflow)?;
+        match game.outcome {
+            Outcome::P0Win => self.p0_wins += 1,
+            Outcome::P1Win => self.p1_wins += 1,
+            Outcome::Draw => self.draws += 1,
+        }
+        self.total_plies = self
+            .total_plies
+            .checked_add(u64::from(game.terminal_ply))
+            .ok_or(SelfPlayError::CounterOverflow)?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<SelfPlaySummary, SelfPlayError> {
+        if self.games_completed == 0 {
+            return Err(SelfPlayError::WorkerPanicked);
+        }
+        Ok(SelfPlaySummary {
+            games_completed: self.games_completed,
+            samples_generated: self.samples_generated,
+            p0_wins: self.p0_wins,
+            p1_wins: self.p1_wins,
+            draws: self.draws,
+            average_plies: self.total_plies as f32 / self.games_completed as f32,
+        })
+    }
 }
 
 fn game_seed(base_seed: u64, game_id: u64) -> u64 {

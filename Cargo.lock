@@ -648,6 +648,7 @@ dependencies = [
  "quartors-core",
  "quartors-data",
  "quartors-search",
+ "serde_json",
 ]
 
 [[package]]
