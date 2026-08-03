@@ -30,6 +30,28 @@ def test_selfplay_config_is_validated_and_frozen() -> None:
         quartors.SelfPlayConfig(games=2, concurrent_games=2, max_buffered_samples=63)
 
 
+def test_selfplay_session_rejects_every_concurrent_drive_method() -> None:
+    session = quartors.SelfPlaySession(
+        quartors.SelfPlayConfig(games=1, concurrent_games=1, max_buffered_samples=32)
+    )
+    policy = np.zeros((0, 16), dtype=np.float32)
+    values = np.zeros((0,), dtype=np.float32)
+
+    assert session._session_lock.acquire(blocking=False)
+    try:
+        calls = (
+            lambda: session.next_inference_batch(1),
+            lambda: session.submit_inference(0, policy, values),
+            session.drain_samples,
+            session.finish,
+        )
+        for call in calls:
+            with pytest.raises(quartors.ProtocolError, match="already being driven"):
+                call()
+    finally:
+        session._session_lock.release()
+
+
 def test_external_session_returns_readonly_numpy_batches_and_all_samples() -> None:
     session = quartors.SelfPlaySession(config())
     samples: list[quartors.SampleBatch] = []

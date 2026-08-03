@@ -67,7 +67,7 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | refactor-skipped | top-level から全必須 API、共通定数、例外、`BuildInfo` / `build_info()` を取得でき、版情報が一致する | new / regression | package | red は `BuildInfo` / `build_info()` の不足。green は native compile target、版一致、不変性、全必須名を確認。追加の構造変更なし |
 | refactor-skipped | 公開 consumer fixture が optional、NumPy 配列、`PathLike[str]` を含め `ty` を通る | new | package | red は frozen property への代入を含む runtime test が静的検査で失敗。green は private import なしの `tests/typing/m6_public_api.py` と全 source/test の `ty` 成功。追加の構造変更なし |
 | refactor-done | 公開オブジェクトの docstring と `repr()` が shape/dtype、主要設定、進捗を診断可能に示す | new / regression | integration | red は配列 docstring の shape/dtype 不足と session の既定 object repr。green は全16 accessor と主要 session/agent/batch を確認。repr は既存 config/progress/native batch から生成し、表示用状態の重複を避けた |
-| todo | `Mcts`、`SelfPlaySession`、`ArenaSession` が同時駆動を `ProtocolError` で拒否し、Rust panic が FFI 外へ unwind しない | regression / edge | PyO3 integration | 通常 error と panic を区別する |
+| refactor-done | `Mcts`、`SelfPlaySession`、`ArenaSession` が同時駆動を `ProtocolError` で拒否し、Rust panic が FFI 外へ unwind しない | regression / edge | PyO3 integration | red は SelfPlay の drain/finish だけが共通lockを通らない失敗。green は全駆動メソッドの競合拒否と PyO3 `PanicException` containment。SelfPlay のlock取得・解放を他メソッドと同じ形へ統一 |
 | todo | wheel に `py.typed` / `_native.pyi` が含まれ、wheel のみを install した clean environment で公開 API test と private-free consumer smoke が通る | new / regression | package | repository の Python source を import path に置かない |
 
 ## 7. 設計メモ
@@ -111,6 +111,8 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | `uv run ruff format --check python/quartors tests/python/test_package.py` | passed | item 3 formatting |
 | `uv run ruff check python/quartors tests/python/test_package.py` | passed | item 3 lint |
 | `uv run python -m pytest tests/python/test_package.py tests/python/test_core_arrays.py tests/python/test_search.py tests/python/test_data.py tests/python/test_selfplay.py tests/python/test_arena.py -q` | passed | 28 tests、docstring/repr と責務別 Python 回帰 |
+| `uv run python -m pytest tests/python/test_search.py tests/python/test_selfplay.py tests/python/test_arena.py -q` | passed | 17 tests、MCTS/self-play/Arena の競合と回帰 |
+| `cargo test -p quartors-python --locked` | passed | 1 test、PyO3 FFI panic containment |
 | `uv run python -m pytest tests/python` | not run | final public Python API gate |
 | `uv run maturin build --locked` | not run | wheel build gate |
 | clean wheel consumer smoke | not run | wheel のみを install して実行 |

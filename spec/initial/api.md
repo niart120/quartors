@@ -891,7 +891,7 @@ class VersionMismatchError(DatasetError): ...
 class CorruptDatasetError(DatasetError): ...
 ```
 
-Rust の panic を通常の入力エラーへ使わない。panic が Python 境界へ到達した場合はバグとして扱う。
+Rust の panic を通常の入力エラーへ使わない。PyO3 の FFI guard は panic を Python の `PanicException` に変換し、unwind を FFI 境界外へ出さない。`PanicException` は `Exception` ではなく `BaseException` を継承する致命的な binding error であり、発生時はバグとして扱う。
 
 ## 12. スレッドと GIL
 

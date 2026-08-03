@@ -217,12 +217,22 @@ class SelfPlaySession:
             isinstance(max_samples, bool) or not isinstance(max_samples, int) or max_samples <= 0
         ):
             raise positive_protocol_error("max_samples", max_samples)
-        value = self.__value.drain_samples(max_samples)
-        return None if value is None else SampleBatch(value)
+        if not self._session_lock.acquire(blocking=False):
+            raise selfplay_running_error()
+        try:
+            value = self.__value.drain_samples(max_samples)
+            return None if value is None else SampleBatch(value)
+        finally:
+            self._session_lock.release()
 
     def finish(self) -> SelfPlaySummary:
         """Return final counters after every configured game completes."""
-        return SelfPlaySummary._from_native(self.__value.finish())
+        if not self._session_lock.acquire(blocking=False):
+            raise selfplay_running_error()
+        try:
+            return SelfPlaySummary._from_native(self.__value.finish())
+        finally:
+            self._session_lock.release()
 
 
 def selfplay_to_dataset(

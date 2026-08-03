@@ -825,7 +825,7 @@ VersionMismatch     -> VersionMismatchError
 CorruptData         -> CorruptDatasetError
 ```
 
-panic を例外制御に利用しない。Python 境界では panic 捕捉を有効にし、発生時は一般的な RuntimeError として返しつつ CI でバグとして検出する。
+panic を例外制御に利用しない。Python 境界では PyO3 の FFI guard により panic を `PanicException` へ変換し、unwind を FFI 境界外へ出さない。`PanicException` は `BaseException` の派生であり、通常の入力エラーとして回復させず CI でバグとして検出する。
 
 ### 10.6 型情報
 
