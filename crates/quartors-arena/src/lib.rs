@@ -599,9 +599,8 @@ impl ActiveArenaGame {
                 .external_spec()
                 .ok_or(SessionError::InvalidAgentAction)?;
             if self.search.is_none() {
-                self.search = Some(
-                    SearchMachine::new(self.state, mcts, seed).map_err(SessionError::Machine)?,
-                );
+                self.search =
+                    Some(new_arena_search(self.state, mcts, seed).map_err(SessionError::Machine)?);
             }
             match self
                 .search
@@ -1099,6 +1098,14 @@ fn select_arena_action(result: &SearchResult, seed: u64) -> Result<Action, Actio
     result.select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
 }
 
+fn new_arena_search(
+    state: State,
+    config: MctsConfig,
+    seed: u64,
+) -> Result<SearchMachine, SearchMachineError> {
+    SearchMachine::new(state, config, seed)
+}
+
 /// Deterministic agent-role assignment for one scheduled game.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GameAssignment {
@@ -1192,9 +1199,11 @@ fn mix_seed(mut value: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use quartors_core::Player;
-    use quartors_search::MctsConfig;
+    use quartors_search::{Evaluation, MctsConfig, SearchAdvance, SearchMachine, SearchResult};
 
-    use super::{AgentSpec, ArenaConfig, ConfigError, RoleSchedule};
+    use super::{
+        AgentSpec, ArenaConfig, ConfigError, RoleSchedule, new_arena_search, select_arena_action,
+    };
 
     #[test]
     fn config_agents_and_paired_schedule_validate_the_arena_contract() {
@@ -1253,5 +1262,33 @@ mod tests {
         assert_ne!(assignments[0].seed(), assignments[1].seed());
         assert_eq!(assignments[0], schedule.assignment(0).unwrap());
         assert_eq!(schedule.assignment(config.games()), None);
+    }
+
+    #[test]
+    fn arena_external_search_matches_the_no_noise_machine_and_selects_maximum_visits() {
+        let state = quartors_core::State::initial(Player::P0);
+        let config = MctsConfig::new(16, 1.5, None).unwrap();
+        let seed = 77;
+
+        let arena_result = complete_uniform(new_arena_search(state, config, seed).unwrap());
+        let no_noise_result = complete_uniform(SearchMachine::new(state, config, seed).unwrap());
+
+        assert_eq!(arena_result, no_noise_result);
+        let action = select_arena_action(&arena_result, seed).unwrap();
+        assert_eq!(
+            arena_result.visit_counts()[usize::from(action.id())],
+            *arena_result.visit_counts().iter().max().unwrap()
+        );
+    }
+
+    fn complete_uniform(mut machine: SearchMachine) -> SearchResult {
+        loop {
+            match machine.advance().unwrap() {
+                SearchAdvance::EvaluationRequired(request) => machine
+                    .submit_evaluations(request.request_id(), &[Evaluation::uniform()])
+                    .unwrap(),
+                SearchAdvance::Complete(result) => return result,
+            }
+        }
     }
 }
