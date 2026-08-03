@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Final
 
@@ -26,6 +27,7 @@ OBSERVATION_SHAPE: Final = (10, 4, 4)
 OBSERVATION_VERSION: Final = 1
 ACTION_ENCODING_VERSION: Final = 1
 STATE_ENCODING_VERSION: Final = 1
+DATASET_FORMAT_VERSION: Final = 1
 STATE_CONSTRUCTION_ERROR = "State objects are created with State.initial() or state transitions"
 STATE_IMMUTABLE_ERROR = "State is immutable"
 UNIFORM_EVALUATOR = 0
@@ -72,6 +74,24 @@ class BoardSymmetry(IntEnum):
     FLIP_VERTICAL = 5
     FLIP_MAIN_DIAGONAL = 6
     FLIP_ANTI_DIAGONAL = 7
+
+
+@dataclass(frozen=True, slots=True)
+class BuildInfo:
+    """Native extension version and compile target."""
+
+    package_version: str
+    target_arch: str
+    target_os: str
+
+
+def build_info() -> BuildInfo:
+    """Return immutable information about the loaded native extension."""
+    return BuildInfo(
+        package_version=__version__,
+        target_arch=_native._BUILD_TARGET_ARCH,
+        target_os=_native._BUILD_TARGET_OS,
+    )
 
 
 def validate_unsigned(name: str, value: int, maximum: int) -> None:
@@ -136,12 +156,13 @@ def set_public_module(*objects: object) -> None:
         value.__module__ = "quartors"  # type: ignore[attr-defined]
 
 
-set_public_module(Player, Phase, Outcome, BoardSymmetry)
+set_public_module(Player, Phase, Outcome, BoardSymmetry, BuildInfo, build_info)
 
 __all__ = [
     "ACTION_ENCODING_VERSION",
     "ACTION_SIZE",
     "BOARD_SIZE",
+    "DATASET_FORMAT_VERSION",
     "MAX_PLIES",
     "OBSERVATION_SHAPE",
     "OBSERVATION_VERSION",
@@ -151,6 +172,7 @@ __all__ = [
     "STATE_IMMUTABLE_ERROR",
     "UNIFORM_EVALUATOR",
     "BoardSymmetry",
+    "BuildInfo",
     "CorruptDatasetError",
     "DatasetError",
     "IllegalActionError",
@@ -168,6 +190,7 @@ __all__ = [
     "agent_spec_construction_error",
     "arena_running_error",
     "batch_size_error",
+    "build_info",
     "empty_policy_error",
     "expected_type_error",
     "invalid_inference_array_error",

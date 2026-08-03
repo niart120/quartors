@@ -25,6 +25,8 @@ use selfplay::{
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("_BUILD_TARGET_ARCH", std::env::consts::ARCH)?;
+    module.add("_BUILD_TARGET_OS", std::env::consts::OS)?;
     module.add_class::<PyState>()?;
     module.add_class::<PySearchResult>()?;
     module.add_class::<PyInferenceBatch>()?;

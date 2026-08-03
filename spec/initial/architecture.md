@@ -837,6 +837,8 @@ panic を例外制御に利用しない。Python 境界では panic 捕捉を有
 
 NumPy shape までは標準型検査だけで完全には保証できないため、実行時検査を必須とする。
 
+native extension の版と compile target は、`quartors.build_info()` が不変な `BuildInfo` として公開する。target architecture と OS は Rust compile target の定数を使い、Python 実行環境から推測しない。
+
 ### 10.7 ABI と wheel
 
 初期版は通常の CPython バージョン別 wheel を作る。`abi3` は初期完了条件に含めない。理由は、開発初期の PyO3/NumPy API 制約を増やさず、問題切り分けを容易にするためである。

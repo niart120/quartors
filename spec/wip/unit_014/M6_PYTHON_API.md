@@ -64,7 +64,7 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | top-level から全必須 API、共通定数、例外、`BuildInfo` / `build_info()` を取得でき、版情報が一致する | new / regression | package | 現状は `DATASET_FORMAT_VERSION` と build information が未公開 |
+| refactor-skipped | top-level から全必須 API、共通定数、例外、`BuildInfo` / `build_info()` を取得でき、版情報が一致する | new / regression | package | red は `BuildInfo` / `build_info()` の不足。green は native compile target、版一致、不変性、全必須名を確認。追加の構造変更なし |
 | todo | 公開 consumer fixture が optional、NumPy 配列、`PathLike[str]` を含め `ty` を通り、wheel に型情報が含まれる | new | package | private `_native` 型を consumer に漏らさない |
 | todo | 公開オブジェクトの docstring と `repr()` が shape/dtype、主要設定、進捗を診断可能に示す | new / regression | integration | 配列契約は runtime assertion と対にする |
 | todo | `Mcts`、`SelfPlaySession`、`ArenaSession` が同時駆動を `ProtocolError` で拒否し、Rust panic が FFI 外へ unwind しない | regression / edge | PyO3 integration | 通常 error と panic を区別する |
@@ -98,11 +98,15 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final Rust gate |
 | `cargo build --workspace --all-features --locked` | not run | final dependency/build gate |
 | `cargo tree --workspace -i pyo3` / `cargo tree --workspace -i numpy` | passed | 両依存とも `quartors-python` のみから到達 |
+| `cargo test -p quartors-python --locked` | passed | native binding crate build/test |
 | `uv run ruff format --check .` | not run | final Python gate |
 | `uv run ruff check .` | not run | final Python gate |
 | `uv run ty check --no-progress` | not run | final typing gate |
-| `uv run maturin develop --locked` | not run | binding install gate |
-| `uv run python -m pytest tests/python` | not run | public Python API gate |
+| `uv run maturin develop --locked` | passed | build information を含む editable native package を再構築 |
+| `uv run python -m pytest tests/python/test_package.py -q` | passed | 3 tests、M6 public surface と build information |
+| `uv run ruff format --check python/quartors/_common.py python/quartors/__init__.py tests/python/test_package.py` | passed | item 1 formatting |
+| `uv run ruff check python/quartors/_common.py python/quartors/__init__.py tests/python/test_package.py` | passed | item 1 lint |
+| `uv run python -m pytest tests/python` | not run | final public Python API gate |
 | `uv run maturin build --locked` | not run | wheel build gate |
 | clean wheel consumer smoke | not run | wheel のみを install して実行 |
 

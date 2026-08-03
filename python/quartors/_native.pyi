@@ -4,6 +4,8 @@ import numpy as np
 import numpy.typing as npt
 
 __version__: str
+_BUILD_TARGET_ARCH: str
+_BUILD_TARGET_OS: str
 
 class QuartorsError(Exception): ...
 class IllegalActionError(QuartorsError): ...
