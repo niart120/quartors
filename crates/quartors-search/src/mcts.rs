@@ -40,7 +40,166 @@ impl SearchResult {
     pub const fn simulations(&self) -> u32 {
         self.simulations
     }
+
+    /// Select an action from root visits using a seeded temperature distribution.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ActionSelectionError`] when temperature is negative or non-finite, or when the
+    /// result contains no visited action.
+    pub fn select_action(
+        &self,
+        temperature: f32,
+        seed: u64,
+    ) -> Result<Action, ActionSelectionError> {
+        if !temperature.is_finite() || temperature < 0.0 {
+            return Err(ActionSelectionError::InvalidTemperature);
+        }
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        if temperature == 0.0 {
+            let maximum = self
+                .visit_counts
+                .iter()
+                .copied()
+                .max()
+                .ok_or(ActionSelectionError::NoVisitedActions)?;
+            if maximum == 0 {
+                return Err(ActionSelectionError::NoVisitedActions);
+            }
+            let mut choices = [0_usize; ACTION_SIZE];
+            let mut choice_count = 0;
+            for (action, visits) in self.visit_counts.iter().copied().enumerate() {
+                if visits == maximum {
+                    choices[choice_count] = action;
+                    choice_count += 1;
+                }
+            }
+            return action_from_index(choices[rng.random_range(0..choice_count)]);
+        }
+
+        let inverse_temperature = 1.0 / temperature;
+        let maximum_log_weight = self
+            .visit_counts
+            .iter()
+            .copied()
+            .filter(|visits| *visits > 0)
+            .map(|visits| (visits as f64).ln() * f64::from(inverse_temperature))
+            .reduce(f64::max)
+            .ok_or(ActionSelectionError::NoVisitedActions)?;
+        let mut weights = [0.0_f64; ACTION_SIZE];
+        let mut total = 0.0;
+        for (weight, visits) in weights.iter_mut().zip(self.visit_counts) {
+            if visits > 0 {
+                *weight = ((visits as f64).ln() * f64::from(inverse_temperature)
+                    - maximum_log_weight)
+                    .exp();
+                total += *weight;
+            }
+        }
+        let mut target = rng.random::<f64>() * total;
+        for (action, weight) in weights.iter().copied().enumerate() {
+            target -= weight;
+            if target <= 0.0 && weight > 0.0 {
+                return action_from_index(action);
+            }
+        }
+        let fallback = weights
+            .iter()
+            .rposition(|weight| *weight > 0.0)
+            .ok_or(ActionSelectionError::NoVisitedActions)?;
+        action_from_index(fallback)
+    }
 }
+
+/// Invalid action-selection input or result state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActionSelectionError {
+    /// Temperature must be finite and non-negative.
+    InvalidTemperature,
+    /// No root action has a positive visit count.
+    NoVisitedActions,
+}
+
+impl fmt::Display for ActionSelectionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidTemperature => {
+                formatter.write_str("temperature must be finite and non-negative")
+            }
+            Self::NoVisitedActions => formatter.write_str("search result has no visited action"),
+        }
+    }
+}
+
+impl Error for ActionSelectionError {}
+
+fn action_from_index(index: usize) -> Result<Action, ActionSelectionError> {
+    u8::try_from(index)
+        .ok()
+        .and_then(|raw| Action::try_from(raw).ok())
+        .ok_or(ActionSelectionError::NoVisitedActions)
+}
+
+/// Validated root Dirichlet-noise parameters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RootNoise {
+    alpha: f32,
+    fraction: f32,
+}
+
+impl RootNoise {
+    /// Construct root-noise parameters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RootNoiseError`] when alpha is not finite and positive, or fraction is not
+    /// finite and within `[0, 1]`.
+    pub fn new(alpha: f32, fraction: f32) -> Result<Self, RootNoiseError> {
+        if !alpha.is_finite() || alpha <= 0.0 {
+            return Err(RootNoiseError::InvalidAlpha);
+        }
+        if !fraction.is_finite() || !(0.0..=1.0).contains(&fraction) {
+            return Err(RootNoiseError::InvalidFraction);
+        }
+        Ok(Self { alpha, fraction })
+    }
+
+    /// Return the symmetric Dirichlet concentration.
+    #[must_use]
+    pub const fn alpha(self) -> f32 {
+        self.alpha
+    }
+
+    /// Return the fraction of root prior replaced by noise.
+    #[must_use]
+    pub const fn fraction(self) -> f32 {
+        self.fraction
+    }
+}
+
+/// Invalid root-noise parameters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RootNoiseError {
+    /// Alpha must be finite and positive.
+    InvalidAlpha,
+    /// Fraction must be finite and within `[0, 1]`.
+    InvalidFraction,
+}
+
+impl fmt::Display for RootNoiseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidAlpha => {
+                formatter.write_str("dirichlet alpha must be finite and greater than 0")
+            }
+            Self::InvalidFraction => {
+                formatter.write_str("root noise fraction must be finite and within [0, 1]")
+            }
+        }
+    }
+}
+
+impl Error for RootNoiseError {}
 
 /// A search could not produce a complete result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +277,29 @@ where
     /// Returns [`SearchError`] for a terminal root, invalid evaluation, state invariant failure,
     /// or a node-arena capacity overrun.
     pub fn search(&mut self, state: State, seed: u64) -> Result<SearchResult, SearchError> {
+        self.search_internal(state, seed, None)
+    }
+
+    /// Search with seeded Dirichlet noise mixed into the legal root prior.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::search`].
+    pub fn search_with_root_noise(
+        &mut self,
+        state: State,
+        seed: u64,
+        root_noise: RootNoise,
+    ) -> Result<SearchResult, SearchError> {
+        self.search_internal(state, seed, Some(root_noise))
+    }
+
+    fn search_internal(
+        &mut self,
+        state: State,
+        seed: u64,
+        root_noise: Option<RootNoise>,
+    ) -> Result<SearchResult, SearchError> {
         let root_actor = state.actor().ok_or(SearchError::TerminalRoot)?;
         self.evaluator.reseed(seed);
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
@@ -128,7 +310,19 @@ where
         });
         let mut arena = Vec::with_capacity(capacity.min(1024));
         arena.push(root);
-        expand_node(&mut arena, 0, &root_evaluation, self.config.max_nodes())?;
+        let mut root_priors = masked_softmax(
+            &root_evaluation.policy_logits,
+            arena[0].state.legal_actions(),
+        )?;
+        if let Some(noise) = root_noise {
+            apply_root_noise(
+                &mut root_priors,
+                arena[0].state.legal_actions(),
+                noise,
+                &mut rng,
+            );
+        }
+        expand_node_with_priors(&mut arena, 0, &root_priors, self.config.max_nodes())?;
 
         for _ in 0..self.config.simulations() {
             run_simulation(&mut arena, &mut self.evaluator, self.config, &mut rng)?;
@@ -197,9 +391,20 @@ fn expand_node(
     max_nodes: Option<usize>,
 ) -> Result<(), SearchError> {
     let state = arena[node_index].state;
-    let parent_perspective = arena[node_index].perspective;
     let legal_actions = state.legal_actions();
     let probabilities = masked_softmax(&evaluation.policy_logits, legal_actions)?;
+    expand_node_with_priors(arena, node_index, &probabilities, max_nodes)
+}
+
+fn expand_node_with_priors(
+    arena: &mut Vec<Node>,
+    node_index: usize,
+    probabilities: &[f32; ACTION_SIZE],
+    max_nodes: Option<usize>,
+) -> Result<(), SearchError> {
+    let state = arena[node_index].state;
+    let parent_perspective = arena[node_index].perspective;
+    let legal_actions = state.legal_actions();
     let required_nodes = arena.len() + legal_actions.len();
     if let Some(max_nodes) = max_nodes {
         if required_nodes > max_nodes {
@@ -228,6 +433,58 @@ fn expand_node(
     node.child_count = u8::try_from(legal_actions.len()).map_err(|_| SearchError::TreeInvariant)?;
     node.expanded = true;
     Ok(())
+}
+
+fn apply_root_noise(
+    priors: &mut [f32; ACTION_SIZE],
+    legal_actions: quartors_core::LegalActions,
+    noise: RootNoise,
+    rng: &mut ChaCha8Rng,
+) {
+    if noise.fraction == 0.0 {
+        return;
+    }
+    let mut samples = [0.0_f64; ACTION_SIZE];
+    let mut total = 0.0;
+    for action in legal_actions {
+        let sample = sample_gamma(f64::from(noise.alpha), rng);
+        samples[usize::from(action.id())] = sample;
+        total += sample;
+    }
+    for action in legal_actions {
+        let action = usize::from(action.id());
+        let dirichlet = (samples[action] / total) as f32;
+        priors[action] = (1.0 - noise.fraction) * priors[action] + noise.fraction * dirichlet;
+    }
+}
+
+fn sample_gamma(alpha: f64, rng: &mut ChaCha8Rng) -> f64 {
+    if alpha < 1.0 {
+        let unit = rng.random::<f64>().max(f64::MIN_POSITIVE);
+        return sample_gamma(alpha + 1.0, rng) * unit.powf(1.0 / alpha);
+    }
+    let d = alpha - 1.0 / 3.0;
+    let c = (9.0 * d).sqrt().recip();
+    loop {
+        let normal = sample_standard_normal(rng);
+        let base = 1.0 + c * normal;
+        if base <= 0.0 {
+            continue;
+        }
+        let candidate = base * base * base;
+        let unit = rng.random::<f64>();
+        if unit < 1.0 - 0.0331 * normal.powi(4)
+            || unit.ln() < 0.5 * normal * normal + d * (1.0 - candidate + candidate.ln())
+        {
+            return d * candidate;
+        }
+    }
+}
+
+fn sample_standard_normal(rng: &mut ChaCha8Rng) -> f64 {
+    let first = rng.random::<f64>().max(f64::MIN_POSITIVE);
+    let second = rng.random::<f64>();
+    (-2.0 * first.ln()).sqrt() * (std::f64::consts::TAU * second).cos()
 }
 
 fn run_simulation<E: BatchEvaluator>(

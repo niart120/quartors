@@ -1,0 +1,120 @@
+use quartors_core::{Player, State};
+use quartors_search::{
+    ActionSelectionError, Mcts, MctsConfig, RootNoise, RootNoiseError, UniformEvaluator,
+};
+
+#[test]
+fn policy_is_normalized_and_temperature_zero_selects_a_maximum_visit_action() {
+    let state = State::initial(Player::P0)
+        .apply(0_u8.try_into().expect("action"))
+        .expect("select")
+        .apply(0_u8.try_into().expect("action"))
+        .expect("place");
+    let mut mcts = Mcts::new(
+        MctsConfig::new(64, 1.5, None).expect("valid config"),
+        UniformEvaluator,
+    );
+    let result = mcts.search(state, 42).expect("search succeeds");
+
+    assert!((result.policy().iter().sum::<f32>() - 1.0).abs() < 1e-6);
+    assert_eq!(result.policy()[0], 0.0);
+    let selected = result
+        .select_action(0.0, 91)
+        .expect("valid deterministic selection");
+    let maximum = result
+        .visit_counts()
+        .iter()
+        .copied()
+        .max()
+        .expect("actions");
+    assert_eq!(result.visit_counts()[usize::from(selected.id())], maximum);
+    assert_eq!(result.select_action(0.0, 91), Ok(selected));
+}
+
+#[test]
+fn positive_temperature_sampling_is_seeded_and_never_selects_zero_visits() {
+    let mut mcts = Mcts::new(
+        MctsConfig::new(128, 1.5, None).expect("valid config"),
+        UniformEvaluator,
+    );
+    let result = mcts
+        .search(State::initial(Player::P0), 7)
+        .expect("search succeeds");
+
+    let first = result
+        .select_action(0.75, 1234)
+        .expect("temperature selection");
+    let second = result
+        .select_action(0.75, 1234)
+        .expect("temperature selection");
+    assert_eq!(first, second);
+    assert!(result.visit_counts()[usize::from(first.id())] > 0);
+}
+
+#[test]
+fn invalid_temperature_is_rejected() {
+    let mut mcts = Mcts::new(
+        MctsConfig::new(1, 1.5, None).expect("valid config"),
+        UniformEvaluator,
+    );
+    let result = mcts
+        .search(State::initial(Player::P0), 1)
+        .expect("search succeeds");
+
+    assert_eq!(
+        result.select_action(-0.1, 0),
+        Err(ActionSelectionError::InvalidTemperature)
+    );
+    assert_eq!(
+        result.select_action(f32::NAN, 0),
+        Err(ActionSelectionError::InvalidTemperature)
+    );
+}
+
+#[test]
+fn root_noise_validation_rejects_invalid_parameters() {
+    assert_eq!(RootNoise::new(0.0, 0.25), Err(RootNoiseError::InvalidAlpha));
+    assert_eq!(
+        RootNoise::new(f32::NAN, 0.25),
+        Err(RootNoiseError::InvalidAlpha)
+    );
+    assert_eq!(
+        RootNoise::new(0.3, -0.1),
+        Err(RootNoiseError::InvalidFraction)
+    );
+    assert_eq!(
+        RootNoise::new(0.3, 1.1),
+        Err(RootNoiseError::InvalidFraction)
+    );
+}
+
+#[test]
+fn root_noise_is_reproducible_and_changes_root_exploration() {
+    let config = MctsConfig::new(128, 1.5, None).expect("valid config");
+    let state = State::initial(Player::P0);
+    let mut baseline_mcts = Mcts::new(config, UniformEvaluator);
+    let baseline = baseline_mcts.search(state, 55).expect("baseline search");
+    let mut zero_noise_mcts = Mcts::new(config, UniformEvaluator);
+    let zero_noise = zero_noise_mcts
+        .search_with_root_noise(
+            state,
+            55,
+            RootNoise::new(0.3, 0.0).expect("valid zero noise"),
+        )
+        .expect("zero-noise search");
+    assert_eq!(zero_noise, baseline);
+    let noise = RootNoise::new(0.03, 1.0).expect("valid root noise");
+
+    let search_with_noise = || {
+        let mut mcts = Mcts::new(config, UniformEvaluator);
+        mcts.search_with_root_noise(state, 55, noise)
+            .expect("noisy search")
+    };
+    let first = search_with_noise();
+    let second = search_with_noise();
+
+    assert_eq!(first, second);
+    assert_ne!(first.visit_counts(), baseline.visit_counts());
+    assert_eq!(first.visit_counts().iter().sum::<u32>(), 128);
+    assert!((first.policy().iter().sum::<f32>() - 1.0).abs() < 1e-6);
+}

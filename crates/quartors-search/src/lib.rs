@@ -9,7 +9,7 @@ use rand_chacha::ChaCha8Rng;
 
 mod mcts;
 
-pub use mcts::{Mcts, SearchError, SearchResult};
+pub use mcts::{ActionSelectionError, Mcts, RootNoise, RootNoiseError, SearchError, SearchResult};
 
 /// A validated configuration for one MCTS search.
 #[derive(Clone, Copy, Debug, PartialEq)]
