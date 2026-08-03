@@ -55,14 +55,14 @@ quartors/
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── lib.rs
-│   │       ├── action.rs
-│   │       ├── board.rs
+│   │       ├── encoding.rs
 │   │       ├── error.rs
 │   │       ├── observation.rs
-│   │       ├── piece.rs
+│   │       ├── property_tests.rs
 │   │       ├── rules.rs
 │   │       ├── state.rs
-│   │       └── symmetry.rs
+│   │       ├── symmetry.rs
+│   │       └── types.rs
 │   │
 │   ├── quartors-search/
 │   │   ├── Cargo.toml
