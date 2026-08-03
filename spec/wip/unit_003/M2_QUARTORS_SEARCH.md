@@ -1,0 +1,143 @@
+# M2 `quartors-search` 仕様書
+
+## 1. 概要
+
+### 1.1 目的
+
+PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッチ評価を待つ探索状態機械を `quartors-search` に実装する。Quarto 固有の actor 遷移を値の backup に反映し、同じ seed で再現できる探索結果を Rust と Python の公開 API から利用可能にする。
+
+### 1.2 起点 / source
+
+| source | 内容 | path |
+|---|---|---|
+| user request | roadmap の M2 を Agentic SDD に沿って実施し、論理単位で commit 後に PR merge/cleanup する | current thread |
+| roadmap | M2 の MCTS、評価器、外部評価状態機械、試験、Python 増分 binding、benchmark、出口条件 | `spec/initial/roadmap.md` M2 |
+| API | 値の視点、`MctsConfig`、組み込み評価器、`Mcts`、`SearchResult`、Rust evaluator 境界 | `spec/initial/api.md` Search API / Rust API |
+| architecture | search crate の責務、PUCT、連続 node arena、外部評価状態機械、root noise と温度 | `spec/initial/architecture.md` search 節 |
+| rules | SELECT/PLACE の actor 遷移、合法手、終局値 | `spec/initial/rules.md` |
+
+### 1.3 use case
+
+| actor / boundary | 入力または状態 | 期待する観測結果 | 制約 |
+|---|---|---|---|
+| Rust 利用 crate | 非終局 `State`、設定、評価器、seed | 合法手だけを探索した訪問回数、方策、root actor 視点値を得る | search は selfplay/arena/data/PyO3 に依存しない |
+| 組み込み評価器利用者 | 状態 batch | 合法手 prior と actor 視点の有限な値を得る | rollout は合法手だけを選び seed で再現する |
+| 外部推論 scheduler | 未評価 leaf と request ID | request を取得し、検証済み評価を submit して探索を再開できる | Rust trait から Python callback を呼ばない |
+| Python 利用者 | top-level `Mcts` と built-in evaluator | GIL を解放して探索し、所有権を分離した NumPy 結果を得る | `_native` を直接使わない |
+| 保守者 | fixed seed の回帰局面・回帰対局 | actor 視点、決定性、node 上限、強さの退行を検出できる | 固定勝率を公開契約にしない |
+
+## 2. 対象範囲
+
+- `Evaluation`、`EvaluationError`、`BatchEvaluator`、`UniformEvaluator`、`RolloutEvaluator`
+- `MctsConfig` と設定検証、PUCT selection/expansion/terminal evaluation/backup
+- node ごとの `Box` を使わない連続 node arena と node 上限
+- masked softmax、root visit counts、policy、root actor 視点値
+- 温度付き行動選択、seed による tie-break、任意 root Dirichlet noise
+- 未評価 leaf の request/submit/完了を管理する外部評価用 `SearchMachine`
+- terminal leaf 非送信、request ID、件数、有限値、value 範囲、policy logits の検証
+- rollout、MCTS、node allocation、branching factor の benchmark
+- seed 固定の小規模 Rust 回帰対局で Rollout MCTS が Random より多く勝つこと
+- Python の `MctsConfig`、`UniformEvaluator`、`RolloutEvaluator`、`Mcts`、`SearchResult` と NumPy 配列契約
+- wheel から top-level API だけで built-in search を実行する試験
+
+## 3. 対象外
+
+- 複数ゲーム scheduler、trajectory、学習 sample、dataset I/O
+- Arena の公開 API、役割交換、長期勝率集計
+- Python callback、単独局面向け外部 `SearchSession`、複数 outstanding request
+- shared-tree MCTS、virtual loss、transposition graph、perfect solver
+- PyTorch、JAX、ONNX、Candle、外部推論 framework への依存
+- M3 以降の Python 公開型
+- 絶対的な性能目標値。M2 では再実行可能な基準測定を保存する
+
+## 4. 関連 docs
+
+- `AGENTS.md`
+- `spec/initial/rules.md`
+- `spec/initial/api.md`
+- `spec/initial/architecture.md`
+- `spec/initial/roadmap.md`
+
+## 5. 振る舞い仕様
+
+| 振る舞い | 入力・状態 | 期待結果 | 備考 |
+|---|---|---|---|
+| configuration | simulation、PUCT係数、node上限、evaluator設定 | 有効値だけを受け入れ、不正値と原因を型付き error で返す | panic や黙った補正なし |
+| evaluation | 非終局 state batch | 合法手だけに有限 prior、actor 視点 `[-1,1]` の値 | 出力件数を検証する |
+| rollout | state、rollout数・上限・seed | 合法手だけで終局し、平均値を leaf actor 視点で返す | 同じ seed で再現 |
+| PUCT search | 非終局 state、config、evaluator、seed | simulation数と一致する root visit、非合法手0、有限な方策とroot値 | terminal root は明示拒否 |
+| value backup | SELECT→PLACE / PLACE→SELECT / terminal child | actor が変わる辺だけ符号反転し、終局値は親 actor 視点から開始 | 専用 regression test を保持 |
+| result selection | visit counts、temperature、seed | 0なら最大訪問手、正なら温度分布で合法手を再現可能に選ぶ | 1合法手なら必ずその手 |
+| root noise | 有効な Dirichlet 設定 | root の合法 prior だけへseed付きnoiseを混ぜる | Arena相当の既定はnoiseなし |
+| capacity | 必要 node 数が `max_nodes` を超える | 部分的な成功結果を返さず明示 error | arena は連続領域 |
+| external state machine | advance、leaf request、evaluation submit | request IDを照合し、terminal leafを送らず、全simulation後に結果を返す | outstanding requestは1個 |
+| invalid external evaluation | 未知/重複ID、件数不一致、NaN/Inf、範囲外value | 状態を進めず具体的 error を返す | policy logits のshapeは固定16 |
+| Python search | top-level API、非終局 State | GILを解放して検索し、shape/dtype/C連続/独立所有の配列を返す | callbackなし |
+| strength/performance | fixed seed回帰対局とbenchmark | Rollout MCTSがRandomより多く勝ち、基準測定を保存できる | 絶対勝率は非契約 |
+
+## 6. TDD Test List
+
+| status | item | type | layer | notes |
+|---|---|---|---|---|
+| todo | 設定、評価結果、masked softmax が有効値を受け入れ、不正設定・非有限値・範囲外値を具体的に拒否し、UniformEvaluator が合法手へ一様 prior と値0を返す | new / edge | unit | MCTS と外部 submit が共有する検証境界を先に固定する |
+| todo | RolloutEvaluator が合法手だけで終局し、leaf actor 視点 `[-1,1]` の平均値を同じ seed で再現する | new | unit | hidden global RNG を使わない |
+| todo | 連続 node arena の PUCT が規定 simulation 数、非合法手0、terminal非評価、即時勝利、forced loss、1合法手、node上限を正しく処理する | new / edge | integration | selection、expansion、terminal evaluation、backupを公開結果から検証する |
+| todo | SELECT→PLACE は符号反転し PLACE→SELECT は維持する backup を人工木で固定し、root value を root actor 視点で返す | regression | unit | 一般的な深さごとの無条件反転を禁止する |
+| todo | SearchResult が方策を正規化し、temperature 0/正値とtie-breakを同じ seedで再現し、root noiseの有無も決定的に扱う | new / edge | unit | 非合法手を選ばない |
+| todo | SearchMachine が request ID付き未評価leafを発行し、検証済みsubmit後に再開して完走し、terminal leaf、未知・重複ID、件数・数値不正を正しく扱う | new / edge | integration | external evaluator loopをRustだけで完走する |
+| todo | fixed seed の回帰対局で Rollout MCTS が Random より多く勝ち、MCTS・rollout・node arena・branching factor benchmarkを実行できる | regression / new | integration | 回帰対局は高速・決定的に保つ |
+| todo | Python top-level search API がRustと同じ設定・error・決定性を公開し、NumPy visit_counts/policyのshape・dtype・連続性・所有権とGIL解放をwheelでも満たす | new / package | package | Rust/Python/stub/specを同期する |
+
+## 7. 設計メモ
+
+- `State` は値コピーし、探索木は `Vec<Node>` と連続した子領域を使う。公開 API へ `NodeId` や node を出さない。
+- 各 node の平均値はその node の actor 視点で保持する。親が子値を読むときだけ actor を比較する。
+- 終局子状態は actor を持たないため evaluator request にせず、行動を選んだ親 actor への `Outcome::value_for()` を backup の起点にする。
+- built-in evaluator と external state machine は同じ `Evaluation` 検証と探索木更新を共有する。
+- `SearchMachine` の request は Rust 内部の状態と ID を返す。Python 向け batch 化は M4/M5 の scheduler と binding で行うため、M2 では Python の単独 external search API を追加しない。
+- Python 配列は新規の Python 所有バッファへコピーし、Rust の結果メモリを貸し出さない。
+
+## 8. 対象ファイル
+
+| path | change | 内容 |
+|---|---|---|
+| `crates/quartors-search/Cargo.toml` | modify | RNG、test、benchmark依存とtarget |
+| `crates/quartors-search/src/` | modify/new | evaluator、MCTS、result、external state machine |
+| `crates/quartors-search/tests/` | new | 公開 API、探索正当性、回帰対局 |
+| `crates/quartors-search/benches/` | new | MCTS、rollout、arena確保、branching factor benchmark |
+| `bindings/quartors-python/` | modify | M2 PyO3/NumPy binding、GIL解放、error変換 |
+| `python/quartors/` | modify | top-level re-exportとstub |
+| `tests/python/` | modify/new | M2 public API、array、GIL、wheel smoke |
+| `spec/wip/unit_003/` | new | M2 作業記録。完了時に `spec/complete` へ移動 |
+
+## 9. 検証
+
+| command | result | notes |
+|---|---|---|
+| `cargo fmt --all -- --check` | not run | 実装後に実行 |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | 実装後に実行 |
+| `cargo test --workspace --all-targets --all-features --locked` | not run | 実装後に実行 |
+| `cargo test --doc --workspace --locked` | not run | 実装後に実行 |
+| `cargo build --workspace --all-features --locked` | not run | 実装後に実行 |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | not run | 実装後に実行 |
+| `cargo tree -p quartors-search --edges normal --locked` | not run | selfplay/arena/data/PyO3が入らないことを確認する |
+| `cargo bench -p quartors-search --bench search --locked` | not run | 絶対値はgateにしない |
+| `uv lock --check` / `uv sync --locked --dev` | not run | binding変更後に実行 |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python/stub変更後に実行 |
+| `uv run maturin develop --locked` | not run | Python統合前に実行 |
+| `uv run python -m pytest tests/python` | not run | Python統合後に実行 |
+| `uv run maturin build --release --locked` | not run | wheel smoke前に実行 |
+| isolated wheel smoke | not run | top-level built-in searchを確認する |
+| GitHub required checks | not run | PR作成後に確認する |
+
+## 10. 先送り事項
+
+- none
+
+## 11. チェックリスト
+
+- [x] 対象範囲と対象外を確認した
+- [x] TDD Test List を作成した
+- [x] 検証結果または未実行理由を記録した
+- [x] package / public API に触れる gate を記録した
+
