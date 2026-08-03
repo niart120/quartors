@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import sys
+import threading
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Final, Self
 
 from . import _native
 from ._native import (
     IllegalActionError,
+    InvalidConfigurationError,
+    ProtocolError,
     QuartorsError,
     TerminalStateError,
 )
@@ -28,6 +33,8 @@ ACTION_ENCODING_VERSION: Final = 1
 STATE_ENCODING_VERSION: Final = 1
 _STATE_CONSTRUCTION_ERROR = "State objects are created with State.initial() or state transitions"
 _STATE_IMMUTABLE_ERROR = "State is immutable"
+_UNIFORM_EVALUATOR = 0
+_ROLLOUT_EVALUATOR = 1
 
 
 class Player(IntEnum):
@@ -70,6 +77,58 @@ class BoardSymmetry(IntEnum):
     FLIP_VERTICAL = 5
     FLIP_MAIN_DIAGONAL = 6
     FLIP_ANTI_DIAGONAL = 7
+
+
+def _validate_unsigned(name: str, value: int, maximum: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= maximum:
+        raise _unsigned_error(name, value, maximum)
+
+
+def _unsigned_error(name: str, value: object, maximum: int) -> InvalidConfigurationError:
+    return InvalidConfigurationError(f"{name} must be an integer in 0..{maximum}, got {value!r}")
+
+
+def _expected_type_error(name: str, expected: str, value: object) -> TypeError:
+    return TypeError(f"{name} must be {expected}, got {type(value).__name__}")
+
+
+def _search_running_error() -> ProtocolError:
+    return ProtocolError("search is already running on this Mcts instance")
+
+
+@dataclass(frozen=True, slots=True)
+class MctsConfig:
+    """Validated PUCT search configuration."""
+
+    simulations: int = 800
+    c_puct: float = 1.5
+    max_nodes: int | None = None
+
+    def __post_init__(self) -> None:
+        """Validate values through the Rust search configuration."""
+        _validate_unsigned("simulations", self.simulations, 2**32 - 1)
+        if self.max_nodes is not None:
+            _validate_unsigned("max_nodes", self.max_nodes, 2 * sys.maxsize + 1)
+        _native.validate_mcts_config(self.simulations, self.c_puct, self.max_nodes)
+
+
+@dataclass(frozen=True, slots=True)
+class UniformEvaluator:
+    """Evaluator returning uniform legal priors and value zero."""
+
+
+@dataclass(frozen=True, slots=True)
+class RolloutEvaluator:
+    """Seeded uniformly random playout evaluator implemented in Rust."""
+
+    rollouts_per_leaf: int = 1
+    rollout_limit: int = 32
+
+    def __post_init__(self) -> None:
+        """Validate bounded rollout work."""
+        _validate_unsigned("rollouts_per_leaf", self.rollouts_per_leaf, 2**32 - 1)
+        _validate_unsigned("rollout_limit", self.rollout_limit, 2**8 - 1)
+        _native.validate_rollout_config(self.rollouts_per_leaf, self.rollout_limit)
 
 
 class State:
@@ -211,6 +270,121 @@ class State:
         return self.__value
 
 
+class SearchResult:
+    """Immutable search statistics backed by an owned Rust result."""
+
+    __slots__ = ("__value",)
+
+    def __init__(self, value: _native._SearchResult) -> None:
+        """Wrap an owned native search result."""
+        self.__value = value
+
+    def __repr__(self) -> str:
+        """Return the simulation count and root value for diagnostics."""
+        return f"SearchResult(simulations={self.simulations}, root_value={self.root_value!r})"
+
+    @property
+    def visit_counts(self) -> npt.NDArray[np.uint32]:
+        """Return an independent C-contiguous ``uint32`` array of shape ``(16,)``."""
+        return self.__value.visit_counts
+
+    @property
+    def policy(self) -> npt.NDArray[np.float32]:
+        """Return normalized visits as an independent C-contiguous ``float32`` array."""
+        return self.__value.policy
+
+    @property
+    def root_value(self) -> float:
+        """Mean result from the root actor's perspective."""
+        return self.__value.root_value
+
+    @property
+    def simulations(self) -> int:
+        """Number of completed simulations."""
+        return self.__value.simulations
+
+    def select_action(self, *, temperature: float = 0.0, seed: int) -> int:
+        """Select an action from visit counts with explicit temperature and seed.
+
+        Raises:
+            InvalidConfigurationError: If temperature is negative or non-finite.
+        """
+        _validate_unsigned("seed", seed, 2**64 - 1)
+        return self.__value.select_action(temperature, seed)
+
+
+class Mcts:
+    """Single-owner PUCT search using a built-in Rust evaluator."""
+
+    __slots__ = ("_search_lock", "config", "evaluator")
+
+    def __init__(
+        self,
+        config: MctsConfig,
+        evaluator: UniformEvaluator | RolloutEvaluator,
+    ) -> None:
+        """Store a validated configuration and built-in evaluator."""
+        if not isinstance(config, MctsConfig):
+            raise _expected_type_error("config", "MctsConfig", config)
+        if not isinstance(evaluator, (UniformEvaluator, RolloutEvaluator)):
+            raise _expected_type_error(
+                "evaluator", "UniformEvaluator or RolloutEvaluator", evaluator
+            )
+        self.config = config
+        self.evaluator = evaluator
+        self._search_lock = threading.Lock()
+
+    def __repr__(self) -> str:
+        """Return the built-in evaluator and search configuration."""
+        return f"Mcts(config={self.config!r}, evaluator={self.evaluator!r})"
+
+    def search(
+        self,
+        state: State,
+        *,
+        seed: int,
+        add_root_noise: bool = False,
+        dirichlet_alpha: float = 0.3,
+        root_noise_fraction: float = 0.25,
+    ) -> SearchResult:
+        """Search a non-terminal state while releasing the GIL.
+
+        Raises:
+            TerminalStateError: If ``state`` is terminal.
+            InvalidConfigurationError: If search or root-noise values are invalid.
+        """
+        if not isinstance(state, State):
+            raise _expected_type_error("state", "State", state)
+        _validate_unsigned("seed", seed, 2**64 - 1)
+        if isinstance(self.evaluator, UniformEvaluator):
+            evaluator_kind = _UNIFORM_EVALUATOR
+            rollouts_per_leaf = 1
+            rollout_limit = 32
+        else:
+            evaluator_kind = _ROLLOUT_EVALUATOR
+            rollouts_per_leaf = self.evaluator.rollouts_per_leaf
+            rollout_limit = self.evaluator.rollout_limit
+        if not self._search_lock.acquire(blocking=False):
+            raise _search_running_error()
+        try:
+            native_result = _native.search(
+                state._native_value,
+                self.config.simulations,
+                self.config.c_puct,
+                self.config.max_nodes,
+                evaluator_kind,
+                rollouts_per_leaf,
+                rollout_limit,
+                seed,
+                add_root_noise,
+                dirichlet_alpha,
+                root_noise_fraction,
+            )
+            return SearchResult(native_result)
+        finally:
+            self._search_lock.release()
+
+
 def transform_action(action: int, phase: Phase, symmetry: BoardSymmetry) -> int:
     """Transform a PLACE position; SELECT piece IDs remain unchanged."""
     return _native.transform_action(action, int(phase), int(symmetry))
@@ -241,12 +415,19 @@ __all__ = [
     "STATE_ENCODING_VERSION",
     "BoardSymmetry",
     "IllegalActionError",
+    "InvalidConfigurationError",
+    "Mcts",
+    "MctsConfig",
     "Outcome",
     "Phase",
     "Player",
+    "ProtocolError",
     "QuartorsError",
+    "RolloutEvaluator",
+    "SearchResult",
     "State",
     "TerminalStateError",
+    "UniformEvaluator",
     "__version__",
     "encode_states",
     "transform_action",

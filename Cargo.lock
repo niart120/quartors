@@ -583,7 +583,10 @@ dependencies = [
 name = "quartors-search"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "quartors-core",
+ "rand",
+ "rand_chacha",
 ]
 
 [[package]]
