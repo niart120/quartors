@@ -4,7 +4,7 @@
 
 現在は `0.1.0` に向けた開発段階です。公開 API の実装状況は [`spec/initial/roadmap.md`](spec/initial/roadmap.md) を参照してください。
 
-M1 ではゲーム状態、合法手、状態遷移、観測、盤面対称変換を Python の top-level API から利用できます。探索、自己対戦、評価対局、データセットは後続マイルストーンで実装します。
+M1からM5のゲーム状態、探索、自己対戦、評価対局、versioned dataset は、Python の top-level API から利用できます。M6の公開API全体の最終監査とM7の配布準備は未完了です。
 
 ```python
 import quartors

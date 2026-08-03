@@ -12,6 +12,12 @@ use pyo3::{
     prelude::*,
     types::{PyAny, PyBool},
 };
+use quartors_arena::{
+    AgentSpec as RustAgentSpec, ArenaConfig as RustArenaConfig, ArenaError as RustArenaError,
+    ArenaResult as RustArenaResult, ArenaSession as RustArenaSession,
+    ConfigError as RustArenaConfigError, SessionError as RustArenaSessionError,
+    run_arena as rust_run_arena,
+};
 use quartors_core::{
     ACTION_SIZE, Action, BoardSymmetry, IllegalAction, OBSERVATION_SIZE, Outcome, Phase, Player,
     State, encode_observation_v1, transform_action,
@@ -21,16 +27,16 @@ use quartors_data::{
     SampleBatch as RustSampleBatch,
 };
 use quartors_search::{
-    ActionSelectionError, ConfigError, Evaluation, Mcts as RustMcts, MctsConfig as RustMctsConfig,
-    RolloutConfigError, RolloutEvaluator as RustRolloutEvaluator, RootNoise, RootNoiseError,
-    SearchError, SearchResult as RustSearchResult, UniformEvaluator as RustUniformEvaluator,
+    ActionSelectionError, ConfigError, Evaluation, InferenceBatch as RustInferenceBatch,
+    Mcts as RustMcts, MctsConfig as RustMctsConfig, RolloutConfigError,
+    RolloutEvaluator as RustRolloutEvaluator, RootNoise, RootNoiseError, SearchError,
+    SearchResult as RustSearchResult, UniformEvaluator as RustUniformEvaluator,
 };
 use quartors_selfplay::{
-    ConfigError as RustSelfPlayConfigError, InferenceBatch as RustInferenceBatch,
-    SelfPlayConfig as RustSelfPlayConfig, SelfPlayDatasetError as RustSelfPlayDatasetError,
-    SelfPlayProgress as RustSelfPlayProgress, SelfPlaySession as RustSelfPlaySession,
-    SelfPlaySummary as RustSelfPlaySummary, SessionError as RustSessionError,
-    selfplay_to_dataset as rust_selfplay_to_dataset,
+    ConfigError as RustSelfPlayConfigError, SelfPlayConfig as RustSelfPlayConfig,
+    SelfPlayDatasetError as RustSelfPlayDatasetError, SelfPlayProgress as RustSelfPlayProgress,
+    SelfPlaySession as RustSelfPlaySession, SelfPlaySummary as RustSelfPlaySummary,
+    SessionError as RustSessionError, selfplay_to_dataset as rust_selfplay_to_dataset,
 };
 
 create_exception!(quartors_python, QuartorsError, PyException);
@@ -700,35 +706,7 @@ impl PySelfPlaySession {
         policy_logits: PyReadonlyArray2<'_, f32>,
         values: PyReadonlyArray1<'_, f32>,
     ) -> PyResult<()> {
-        let policy = policy_logits.as_array();
-        let values = values.as_array();
-        let expected = policy.nrows();
-        if policy.ncols() != ACTION_SIZE {
-            return Err(InvalidInferenceError::new_err(format!(
-                "policy_logits shape must be ({expected}, {ACTION_SIZE}), got {:?}",
-                policy.shape()
-            )));
-        }
-        if values.len() != expected {
-            return Err(InvalidInferenceError::new_err(format!(
-                "values shape must be ({expected},), got {:?}",
-                values.shape()
-            )));
-        }
-        let evaluations = policy
-            .outer_iter()
-            .zip(values)
-            .map(|(row, &value_for_actor)| {
-                let mut policy_logits = [0.0; ACTION_SIZE];
-                for (target, &value) in policy_logits.iter_mut().zip(row) {
-                    *target = value;
-                }
-                Evaluation {
-                    policy_logits,
-                    value_for_actor,
-                }
-            })
-            .collect::<Vec<_>>();
+        let evaluations = evaluations_from_arrays(policy_logits, values)?;
         self.inner
             .submit_inference(batch_id, &evaluations)
             .map_err(session_error)
@@ -747,6 +725,41 @@ impl PySelfPlaySession {
             .map(|inner| PySelfPlaySummary { inner })
             .map_err(session_error)
     }
+}
+
+fn evaluations_from_arrays(
+    policy_logits: PyReadonlyArray2<'_, f32>,
+    values: PyReadonlyArray1<'_, f32>,
+) -> PyResult<Vec<Evaluation>> {
+    let policy = policy_logits.as_array();
+    let values = values.as_array();
+    let expected = policy.nrows();
+    if policy.ncols() != ACTION_SIZE {
+        return Err(InvalidInferenceError::new_err(format!(
+            "policy_logits shape must be ({expected}, {ACTION_SIZE}), got {:?}",
+            policy.shape()
+        )));
+    }
+    if values.len() != expected {
+        return Err(InvalidInferenceError::new_err(format!(
+            "values shape must be ({expected},), got {:?}",
+            values.shape()
+        )));
+    }
+    Ok(policy
+        .outer_iter()
+        .zip(values)
+        .map(|(row, &value_for_actor)| {
+            let mut policy_logits = [0.0; ACTION_SIZE];
+            for (target, &value) in policy_logits.iter_mut().zip(row) {
+                *target = value;
+            }
+            Evaluation {
+                policy_logits,
+                value_for_actor,
+            }
+        })
+        .collect())
 }
 
 fn selfplay_config_error(error: RustSelfPlayConfigError) -> PyErr {
@@ -768,9 +781,260 @@ fn session_error(error: RustSessionError) -> PyErr {
             InvalidConfigurationError::new_err(error.to_string())
         }
         RustSessionError::Search(_)
+        | RustSessionError::InferenceBatch(_)
         | RustSessionError::Sample(_)
         | RustSessionError::InvalidSearchAction
         | RustSessionError::CounterOverflow => QuartorsError::new_err(error.to_string()),
+    }
+}
+
+#[pyclass(
+    name = "_AgentSpec",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone)]
+struct PyAgentSpec {
+    inner: RustAgentSpec,
+}
+
+#[pymethods]
+impl PyAgentSpec {
+    #[staticmethod]
+    fn random() -> Self {
+        Self {
+            inner: RustAgentSpec::random(),
+        }
+    }
+
+    #[staticmethod]
+    fn rollout_mcts(
+        simulations: u32,
+        c_puct: f32,
+        max_nodes: Option<usize>,
+        rollouts_per_leaf: u32,
+    ) -> PyResult<Self> {
+        let mcts = RustMctsConfig::new(simulations, c_puct, max_nodes).map_err(config_error)?;
+        RustAgentSpec::rollout_mcts(mcts, rollouts_per_leaf)
+            .map(|inner| Self { inner })
+            .map_err(arena_config_error)
+    }
+
+    #[staticmethod]
+    fn external_mcts(
+        model_slot: u8,
+        simulations: u32,
+        c_puct: f32,
+        max_nodes: Option<usize>,
+    ) -> PyResult<Self> {
+        let mcts = RustMctsConfig::new(simulations, c_puct, max_nodes).map_err(config_error)?;
+        Ok(Self {
+            inner: RustAgentSpec::external_mcts(model_slot, mcts),
+        })
+    }
+}
+
+#[pyclass(
+    name = "_ArenaConfig",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone, Copy)]
+struct PyArenaConfig {
+    inner: RustArenaConfig,
+}
+
+#[pymethods]
+impl PyArenaConfig {
+    #[new]
+    fn new(games: u64, concurrent_games: usize, seed: u64, paired_roles: bool) -> PyResult<Self> {
+        RustArenaConfig::new(games, concurrent_games, paired_roles)
+            .map(|config| Self {
+                inner: config.with_seed(seed),
+            })
+            .map_err(arena_config_error)
+    }
+}
+
+#[pyclass(
+    name = "_ArenaResult",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone, Copy)]
+struct PyArenaResult {
+    inner: RustArenaResult,
+}
+
+#[pymethods]
+impl PyArenaResult {
+    #[getter]
+    fn games(&self) -> u64 {
+        self.inner.games()
+    }
+
+    #[getter]
+    fn agent_a_wins(&self) -> u64 {
+        self.inner.agent_a_wins()
+    }
+
+    #[getter]
+    fn agent_b_wins(&self) -> u64 {
+        self.inner.agent_b_wins()
+    }
+
+    #[getter]
+    fn draws(&self) -> u64 {
+        self.inner.draws()
+    }
+
+    #[getter]
+    fn agent_a_as_p0_wins(&self) -> u64 {
+        self.inner.agent_a_as_p0_wins()
+    }
+
+    #[getter]
+    fn agent_a_as_p1_wins(&self) -> u64 {
+        self.inner.agent_a_as_p1_wins()
+    }
+
+    #[getter]
+    fn agent_b_as_p0_wins(&self) -> u64 {
+        self.inner.agent_b_as_p0_wins()
+    }
+
+    #[getter]
+    fn agent_b_as_p1_wins(&self) -> u64 {
+        self.inner.agent_b_as_p1_wins()
+    }
+
+    #[getter]
+    fn average_plies(&self) -> f64 {
+        self.inner.average_plies()
+    }
+}
+
+#[pyclass(
+    name = "_ArenaSession",
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+struct PyArenaSession {
+    inner: RustArenaSession,
+}
+
+#[pymethods]
+impl PyArenaSession {
+    #[new]
+    fn new(
+        config: PyRef<'_, PyArenaConfig>,
+        agent_a: PyRef<'_, PyAgentSpec>,
+        agent_b: PyRef<'_, PyAgentSpec>,
+    ) -> Self {
+        Self {
+            inner: RustArenaSession::new(
+                config.inner,
+                agent_a.inner.clone(),
+                agent_b.inner.clone(),
+            ),
+        }
+    }
+
+    #[getter]
+    fn is_finished(&self) -> bool {
+        self.inner.is_finished()
+    }
+
+    fn next_inference_batch(
+        &mut self,
+        py: Python<'_>,
+        max_batch_size: usize,
+    ) -> PyResult<Option<PyInferenceBatch>> {
+        py.detach(|| self.inner.next_inference_batch(max_batch_size))
+            .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
+            .map_err(arena_session_error)
+    }
+
+    fn submit_inference(
+        &mut self,
+        batch_id: u64,
+        policy_logits: PyReadonlyArray2<'_, f32>,
+        values: PyReadonlyArray1<'_, f32>,
+    ) -> PyResult<()> {
+        let evaluations = evaluations_from_arrays(policy_logits, values)?;
+        self.inner
+            .submit_inference(batch_id, &evaluations)
+            .map_err(arena_session_error)
+    }
+
+    fn finish(&self) -> PyResult<PyArenaResult> {
+        self.inner
+            .finish()
+            .map(|inner| PyArenaResult { inner })
+            .map_err(arena_session_error)
+    }
+}
+
+#[pyfunction(name = "run_arena")]
+fn py_run_arena(
+    py: Python<'_>,
+    config: PyRef<'_, PyArenaConfig>,
+    agent_a: PyRef<'_, PyAgentSpec>,
+    agent_b: PyRef<'_, PyAgentSpec>,
+) -> PyResult<PyArenaResult> {
+    let config = config.inner;
+    let agent_a = agent_a.inner.clone();
+    let agent_b = agent_b.inner.clone();
+    py.detach(|| rust_run_arena(config, agent_a, agent_b))
+        .map(|inner| PyArenaResult { inner })
+        .map_err(arena_error)
+}
+
+fn arena_config_error(error: RustArenaConfigError) -> PyErr {
+    InvalidConfigurationError::new_err(error.to_string())
+}
+
+fn arena_error(error: RustArenaError) -> PyErr {
+    match error {
+        RustArenaError::ExternalAgentRequiresSession
+        | RustArenaError::RolloutConfiguration(_)
+        | RustArenaError::ActionSelection(_) => {
+            InvalidConfigurationError::new_err(error.to_string())
+        }
+        RustArenaError::NoLegalActions
+        | RustArenaError::InvalidAgentAction
+        | RustArenaError::Search(_)
+        | RustArenaError::WorkerPanicked
+        | RustArenaError::CounterOverflow => QuartorsError::new_err(error.to_string()),
+    }
+}
+
+fn arena_session_error(error: RustArenaSessionError) -> PyErr {
+    match error {
+        RustArenaSessionError::InvalidEvaluation(_) => {
+            InvalidInferenceError::new_err(error.to_string())
+        }
+        RustArenaSessionError::ZeroMaxBatchSize
+        | RustArenaSessionError::BatchOutstanding { .. }
+        | RustArenaSessionError::BatchIdMismatch { .. }
+        | RustArenaSessionError::BatchAlreadySubmitted { .. }
+        | RustArenaSessionError::UnknownBatch { .. }
+        | RustArenaSessionError::EvaluationCountMismatch { .. }
+        | RustArenaSessionError::NotFinished
+        | RustArenaSessionError::SessionFailed => ProtocolError::new_err(error.to_string()),
+        RustArenaSessionError::RolloutConfiguration(_)
+        | RustArenaSessionError::ActionSelection(_) => {
+            InvalidConfigurationError::new_err(error.to_string())
+        }
+        RustArenaSessionError::InferenceBatch(_)
+        | RustArenaSessionError::Search(_)
+        | RustArenaSessionError::Machine(_)
+        | RustArenaSessionError::NoLegalActions
+        | RustArenaSessionError::InvalidAgentAction
+        | RustArenaSessionError::CounterOverflow => QuartorsError::new_err(error.to_string()),
     }
 }
 
@@ -1122,6 +1386,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySelfPlayProgress>()?;
     module.add_class::<PySelfPlaySummary>()?;
     module.add_class::<PySelfPlaySession>()?;
+    module.add_class::<PyAgentSpec>()?;
+    module.add_class::<PyArenaConfig>()?;
+    module.add_class::<PyArenaResult>()?;
+    module.add_class::<PyArenaSession>()?;
     module.add_class::<PySampleBatch>()?;
     module.add_class::<PyDatasetWriter>()?;
     module.add_class::<PyDataset>()?;
@@ -1132,6 +1400,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(validate_selfplay_config, module)?)?;
     module.add_function(wrap_pyfunction!(search, module)?)?;
     module.add_function(wrap_pyfunction!(py_selfplay_to_dataset, module)?)?;
+    module.add_function(wrap_pyfunction!(py_run_arena, module)?)?;
     module.add("QuartorsError", module.py().get_type::<QuartorsError>())?;
     module.add(
         "IllegalActionError",

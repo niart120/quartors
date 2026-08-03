@@ -90,6 +90,71 @@ class _InferenceBatch:
     @property
     def model_slots(self) -> npt.NDArray[np.uint8]: ...
 
+class _AgentSpec:
+    @staticmethod
+    def random() -> _AgentSpec: ...
+    @staticmethod
+    def rollout_mcts(
+        simulations: int,
+        c_puct: float,
+        max_nodes: int | None,
+        rollouts_per_leaf: int,
+    ) -> _AgentSpec: ...
+    @staticmethod
+    def external_mcts(
+        model_slot: int,
+        simulations: int,
+        c_puct: float,
+        max_nodes: int | None,
+    ) -> _AgentSpec: ...
+
+class _ArenaConfig:
+    def __init__(
+        self,
+        games: int,
+        concurrent_games: int,
+        seed: int,
+        paired_roles: bool,
+    ) -> None: ...
+
+class _ArenaResult:
+    @property
+    def games(self) -> int: ...
+    @property
+    def agent_a_wins(self) -> int: ...
+    @property
+    def agent_b_wins(self) -> int: ...
+    @property
+    def draws(self) -> int: ...
+    @property
+    def agent_a_as_p0_wins(self) -> int: ...
+    @property
+    def agent_a_as_p1_wins(self) -> int: ...
+    @property
+    def agent_b_as_p0_wins(self) -> int: ...
+    @property
+    def agent_b_as_p1_wins(self) -> int: ...
+    @property
+    def average_plies(self) -> float: ...
+
+class _ArenaSession:
+    def __init__(
+        self,
+        config: _ArenaConfig,
+        agent_a: _AgentSpec,
+        agent_b: _AgentSpec,
+    ) -> None: ...
+    @property
+    def is_finished(self) -> bool: ...
+    def next_inference_batch(self, max_batch_size: int) -> _InferenceBatch | None: ...
+    def submit_inference(
+        self,
+        batch_id: int,
+        policy_logits: npt.NDArray[np.float32],
+        values: npt.NDArray[np.float32],
+    ) -> None: ...
+    def finish(self) -> _ArenaResult: ...
+
 class _SelfPlayProgress:
     @property
     def games_started(self) -> int: ...
@@ -216,3 +281,8 @@ def selfplay_to_dataset(
     shard_samples: int,
     metadata_json: str,
 ) -> _SelfPlaySummary: ...
+def run_arena(
+    config: _ArenaConfig,
+    agent_a: _AgentSpec,
+    agent_b: _AgentSpec,
+) -> _ArenaResult: ...

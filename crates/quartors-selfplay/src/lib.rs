@@ -10,10 +10,12 @@ use std::{collections::VecDeque, error::Error, fmt, path::Path, thread};
 use quartors_core::{MAX_PLIES, Outcome, Player, State};
 use quartors_data::{DatasetError, DatasetWriter, SampleBatch, SampleError, TrainingSample};
 use quartors_search::{
-    ActionSelectionError, BatchEvaluator, Evaluation, EvaluationError, LeafRequest, Mcts,
-    MctsConfig, RootNoise, RootNoiseError, SearchAdvance, SearchError, SearchMachine,
-    SearchMachineError,
+    ActionSelectionError, BatchEvaluator, Evaluation, EvaluationError, InferenceBatchError,
+    LeafRequest, Mcts, MctsConfig, RootNoise, RootNoiseError, SearchAdvance, SearchError,
+    SearchMachine, SearchMachineError,
 };
+
+pub use quartors_search::InferenceBatch;
 
 const DEFAULT_MAX_BUFFERED_SAMPLES: usize = 65_536;
 
@@ -685,46 +687,6 @@ impl SummaryAccumulator {
     }
 }
 
-/// One externally evaluated batch of non-terminal search leaves.
-#[derive(Clone, Debug, PartialEq)]
-pub struct InferenceBatch {
-    id: u64,
-    states: Vec<State>,
-    model_slots: Vec<u8>,
-}
-
-impl InferenceBatch {
-    /// Return the session-local batch identifier.
-    #[must_use]
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-
-    /// Return the number of inference rows.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.states.len()
-    }
-
-    /// Return whether this batch contains no rows.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.states.is_empty()
-    }
-
-    /// Borrow non-terminal states in submission order.
-    #[must_use]
-    pub fn states(&self) -> &[State] {
-        &self.states
-    }
-
-    /// Borrow model slots in submission order. Self-play always uses slot zero.
-    #[must_use]
-    pub fn model_slots(&self) -> &[u8] {
-        &self.model_slots
-    }
-}
-
 /// Observable cooperative-session counters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SelfPlayProgress {
@@ -810,6 +772,8 @@ pub enum SessionError {
     },
     /// An evaluation was not finite or its value was outside `[-1, 1]`.
     InvalidEvaluation(EvaluationError),
+    /// A terminal state reached the shared external-inference batch boundary.
+    InferenceBatch(InferenceBatchError),
     /// A cooperative search failed.
     Search(SearchMachineError),
     /// Root-noise settings could not be constructed.
@@ -848,6 +812,7 @@ impl fmt::Display for SessionError {
                 "evaluation count mismatch: expected {expected}, received {received}"
             ),
             Self::InvalidEvaluation(error) => write!(formatter, "invalid inference: {error}"),
+            Self::InferenceBatch(error) => write!(formatter, "invalid inference batch: {error}"),
             Self::Search(error) => write!(formatter, "cooperative search failed: {error}"),
             Self::RootNoise(error) => write!(formatter, "invalid root noise: {error}"),
             Self::ActionSelection(error) => {
@@ -868,6 +833,7 @@ impl Error for SessionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidEvaluation(error) => Some(error),
+            Self::InferenceBatch(error) => Some(error),
             Self::Search(error) => Some(error),
             Self::RootNoise(error) => Some(error),
             Self::ActionSelection(error) => Some(error),
@@ -1088,16 +1054,13 @@ impl SelfPlaySession {
             .next_batch_id
             .checked_add(1)
             .ok_or(SessionError::CounterOverflow)?;
-        let states = rows.iter().map(|row| row.2).collect::<Vec<_>>();
         self.outstanding = Some(OutstandingBatch {
             id,
             rows: rows.iter().map(|row| (row.0, row.1)).collect(),
         });
-        Ok(Some(InferenceBatch {
-            id,
-            model_slots: vec![0; states.len()],
-            states,
-        }))
+        InferenceBatch::from_rows(id, rows.into_iter().map(|row| (row.2, 0)))
+            .map(Some)
+            .map_err(SessionError::InferenceBatch)
     }
 
     /// Submit one validated evaluation for every outstanding batch row.
