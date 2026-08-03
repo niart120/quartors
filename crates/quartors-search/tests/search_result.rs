@@ -118,3 +118,24 @@ fn root_noise_is_reproducible_and_changes_root_exploration() {
     assert_eq!(first.visit_counts().iter().sum::<u32>(), 128);
     assert!((first.policy().iter().sum::<f32>() - 1.0).abs() < 1e-6);
 }
+
+#[test]
+fn extremely_small_positive_dirichlet_alpha_stays_finite() {
+    let config = MctsConfig::new(32, 1.5, None).expect("valid config");
+    let mut mcts = Mcts::new(config, UniformEvaluator);
+    let result = mcts
+        .search_with_root_noise(
+            State::initial(Player::P0),
+            77,
+            RootNoise::new(f32::MIN_POSITIVE, 1.0).expect("positive alpha"),
+        )
+        .expect("finite noisy search");
+
+    assert!(
+        result
+            .policy()
+            .iter()
+            .all(|probability| probability.is_finite())
+    );
+    assert!((result.policy().iter().sum::<f32>() - 1.0).abs() < 1e-6);
+}

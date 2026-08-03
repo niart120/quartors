@@ -797,10 +797,17 @@ fn apply_root_noise(
     if noise.fraction == 0.0 {
         return;
     }
+    let mut log_samples = [f64::NEG_INFINITY; ACTION_SIZE];
+    let mut maximum = f64::NEG_INFINITY;
+    for action in legal_actions {
+        let log_sample = sample_log_gamma(f64::from(noise.alpha), rng);
+        log_samples[usize::from(action.id())] = log_sample;
+        maximum = maximum.max(log_sample);
+    }
     let mut samples = [0.0_f64; ACTION_SIZE];
     let mut total = 0.0;
     for action in legal_actions {
-        let sample = sample_gamma(f64::from(noise.alpha), rng);
+        let sample = (log_samples[usize::from(action.id())] - maximum).exp();
         samples[usize::from(action.id())] = sample;
         total += sample;
     }
@@ -811,10 +818,10 @@ fn apply_root_noise(
     }
 }
 
-fn sample_gamma(alpha: f64, rng: &mut ChaCha8Rng) -> f64 {
+fn sample_log_gamma(alpha: f64, rng: &mut ChaCha8Rng) -> f64 {
     if alpha < 1.0 {
         let unit = rng.random::<f64>().max(f64::MIN_POSITIVE);
-        return sample_gamma(alpha + 1.0, rng) * unit.powf(1.0 / alpha);
+        return sample_log_gamma(alpha + 1.0, rng) + unit.ln() / alpha;
     }
     let d = alpha - 1.0 / 3.0;
     let c = (9.0 * d).sqrt().recip();
@@ -829,7 +836,7 @@ fn sample_gamma(alpha: f64, rng: &mut ChaCha8Rng) -> f64 {
         if unit < 1.0 - 0.0331 * normal.powi(4)
             || unit.ln() < 0.5 * normal * normal + d * (1.0 - candidate + candidate.ln())
         {
-            return d * candidate;
+            return d.ln() + candidate.ln();
         }
     }
 }
