@@ -110,7 +110,7 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | `cargo tree -p quartors-data --edges normal --locked` | passed | normal依存はcore、serde、serde_json、sha2だけ。selfplay/arena/PyO3なし |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | data API、stub、Python testsを含む |
 | `uv run maturin develop --locked` | passed | CPython 3.13へM3 native bindingをeditable install |
-| `uv run python -m pytest -p no:cacheprovider --basetemp=<unique> tests/python` | passed | core/search/data/package 計19 tests |
+| `uv run python -m pytest tests/python` | passed | core/search/data/package 計19 tests。CIで顕在化した親directory必須のbasetemp設定をroot直下へ修正後、既定commandで確認 |
 | `uv run maturin build --release --locked` / `uv run --isolated --python 3.14 maturin build --release --locked` | passed | CPython 3.13/3.14 release wheel生成 |
 | isolated CPython 3.13/3.14 wheel data smoke | passed | top-level Dataset/SampleBatch、deep validation、shape/dtype/read-only/policyをfixtureで確認 |
 | `cargo test -p quartors-data` | passed | sample 3件、format v1 codec 4件 |
