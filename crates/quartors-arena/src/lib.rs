@@ -7,8 +7,10 @@ use std::sync::{
 };
 use std::{error::Error, fmt, thread};
 
-use quartors_core::{Outcome, Player, State};
-use quartors_search::MctsConfig;
+use quartors_core::{Action, MAX_PLIES, Outcome, Player, State};
+use quartors_search::{
+    ActionSelectionError, Mcts, MctsConfig, RolloutConfigError, RolloutEvaluator, SearchError,
+};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -300,6 +302,12 @@ pub enum ArenaError {
     NoLegalActions,
     /// An agent returned an action rejected by the corresponding state.
     InvalidAgentAction,
+    /// A rollout evaluator could not be constructed from an agent specification.
+    RolloutConfiguration(RolloutConfigError),
+    /// A built-in MCTS search failed.
+    Search(SearchError),
+    /// A completed search could not choose a maximum-visit action.
+    ActionSelection(ActionSelectionError),
     /// A scoped game worker panicked.
     WorkerPanicked,
     /// A result counter exceeded its representation.
@@ -318,13 +326,74 @@ impl fmt::Display for ArenaError {
             Self::InvalidAgentAction => {
                 formatter.write_str("Arena agent selected an illegal action")
             }
+            Self::RolloutConfiguration(error) => {
+                write!(formatter, "invalid Arena rollout evaluator: {error}")
+            }
+            Self::Search(error) => write!(formatter, "Arena search failed: {error}"),
+            Self::ActionSelection(error) => {
+                write!(formatter, "Arena action selection failed: {error}")
+            }
             Self::WorkerPanicked => formatter.write_str("Arena game worker panicked"),
             Self::CounterOverflow => formatter.write_str("Arena result counter overflowed"),
         }
     }
 }
 
-impl Error for ArenaError {}
+impl Error for ArenaError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::RolloutConfiguration(error) => Some(error),
+            Self::Search(error) => Some(error),
+            Self::ActionSelection(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+enum BuiltInAgent {
+    Random,
+    Rollout(Box<Mcts<RolloutEvaluator>>),
+}
+
+impl BuiltInAgent {
+    fn new(spec: &AgentSpec) -> Result<Self, ArenaError> {
+        match spec {
+            AgentSpec::Random => Ok(Self::Random),
+            AgentSpec::RolloutMcts {
+                mcts,
+                rollouts_per_leaf,
+            } => Ok(Self::Rollout(Box::new(Mcts::new(
+                *mcts,
+                RolloutEvaluator::new(*rollouts_per_leaf, MAX_PLIES)
+                    .map_err(ArenaError::RolloutConfiguration)?,
+            )))),
+            AgentSpec::ExternalMcts { .. } => Err(ArenaError::ExternalAgentRequiresSession),
+        }
+    }
+
+    fn select_action(
+        &mut self,
+        state: State,
+        seed: u64,
+        random_rng: &mut ChaCha8Rng,
+    ) -> Result<Action, ArenaError> {
+        match self {
+            Self::Random => {
+                let legal = state.legal_actions();
+                let index = random_rng.random_range(0..legal.len());
+                legal
+                    .into_iter()
+                    .nth(index)
+                    .ok_or(ArenaError::NoLegalActions)
+            }
+            Self::Rollout(mcts) => mcts
+                .search(state, seed)
+                .map_err(ArenaError::Search)?
+                .select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
+                .map_err(ArenaError::ActionSelection),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct CompletedGame {
@@ -495,28 +564,21 @@ fn play_builtin_game(
     assignment: GameAssignment,
 ) -> Result<CompletedGame, ArenaError> {
     let mut state = State::initial(Player::P0);
-    let mut rng = ChaCha8Rng::seed_from_u64(assignment.seed());
+    let mut random_rng = ChaCha8Rng::seed_from_u64(assignment.seed());
+    let mut agent_a = BuiltInAgent::new(agent_a)?;
+    let mut agent_b = BuiltInAgent::new(agent_b)?;
     loop {
         let actor = state.actor().ok_or(ArenaError::InvalidAgentAction)?;
         let agent = if actor == assignment.agent_a_role() {
-            agent_a
+            &mut agent_a
         } else {
-            agent_b
+            &mut agent_b
         };
-        let action = match agent {
-            AgentSpec::Random => {
-                let legal = state.legal_actions();
-                let index = rng.random_range(0..legal.len());
-                legal
-                    .into_iter()
-                    .nth(index)
-                    .ok_or(ArenaError::NoLegalActions)?
-            }
-            AgentSpec::RolloutMcts { .. } => return Err(ArenaError::InvalidAgentAction),
-            AgentSpec::ExternalMcts { .. } => {
-                return Err(ArenaError::ExternalAgentRequiresSession);
-            }
-        };
+        let action = agent.select_action(
+            state,
+            move_seed(assignment.seed(), state.ply(), actor),
+            &mut random_rng,
+        )?;
         state = state
             .apply(action)
             .map_err(|_| ArenaError::InvalidAgentAction)?;
@@ -528,6 +590,10 @@ fn play_builtin_game(
             });
         }
     }
+}
+
+fn move_seed(game_seed: u64, ply: u8, actor: Player) -> u64 {
+    mix_seed(game_seed ^ u64::from(ply).wrapping_mul(2) ^ u64::from(actor as u8))
 }
 
 /// Deterministic agent-role assignment for one scheduled game.
