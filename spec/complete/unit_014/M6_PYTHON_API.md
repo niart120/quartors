@@ -75,32 +75,36 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 - `BuildInfo` は Python の frozen/slots dataclass とし、native extension が返す compile-target の値を wrapper で型付けする。
 - panic containment は PyO3 の FFI guard を前提とし、通常の入力検証へ panic を導入しない。規範文書の例外種別が PyO3 の実際の境界動作と異なる場合は、実装を偽装せず規範文書を同期する。
 - M7 の公開・性能作業は混ぜない。M6 の wheel 検証はローカル成果物を clean environment へ install するところまでとする。
+- 既存の action、observation、state encoding、dataset format の意味と版番号は変更しない。公開 API への追加は `DATASET_FORMAT_VERSION` と `BuildInfo` / `build_info()` である。
+- 探索・自己対戦・Arena・データ処理のアルゴリズムは変更しない。実行時の追加処理は、診断時の `repr()` 構築と `SelfPlaySession.drain_samples()` / `finish()` の非待機 lock 検査に限定する。
 
 ## 8. 対象ファイル
 
 | path | change | 内容 |
 |---|---|---|
-| `spec/wip/unit_014/M6_PYTHON_API.md` | new | M6 作業単位と証拠 |
+| `spec/complete/unit_014/M6_PYTHON_API.md` | new | M6 作業単位と証拠 |
 | `spec/initial/api.md` | modify | build information と panic containment の公開契約 |
 | `spec/initial/architecture.md` | modify | Python 境界の実装可能な panic 契約 |
 | `bindings/quartors-python/src/lib.rs` | modify | native build information |
 | `python/quartors/*.py` | modify | public surface、typing、docstring、repr |
 | `python/quartors/_native.pyi` | modify | native build information の型 |
 | `tests/python/` | modify | M6 binding/package regression tests |
-| `tests/consumer/` | new | private-free typed wheel consumer fixture |
+| `tests/typing/` | new | private-free typed consumer fixture |
+| `.github/workflows/ci.yml` | modify | build 済み wheel の clean install 検証 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | final Rust gate |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final Rust gate |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | final Rust gate |
-| `cargo build --workspace --all-features --locked` | not run | final dependency/build gate |
+| `cargo fmt --all -- --check` | passed | final Rust formatting gate |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | final Rust lint gate |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | 全 workspace test、examples、bench harness。1件の明示 ignored baseline 以外成功 |
+| `cargo build --workspace --all-features --locked` | passed | final workspace build gate |
 | `cargo tree --workspace -i pyo3` / `cargo tree --workspace -i numpy` | passed | 両依存とも `quartors-python` のみから到達 |
 | `cargo test -p quartors-python --locked` | passed | native binding crate build/test |
-| `uv run ruff format --check .` | not run | final Python gate |
-| `uv run ruff check .` | not run | final Python gate |
+| `cargo metadata --locked --no-deps --format-version 1` | passed | workspace graph と6 packageを確認 |
+| `uv run ruff format --check .` | passed | 28 files |
+| `uv run ruff check .` | passed | final Python lint gate |
 | `uv run ty check --no-progress` | passed | public source、runtime tests、private-free typed consumer fixture |
 | `uv run maturin develop --locked` | passed | build information を含む editable native package を再構築 |
 | `uv run python -m pytest tests/python/test_package.py -q` | passed | 3 tests、M6 public surface と build information |
@@ -113,9 +117,10 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | `uv run python -m pytest tests/python/test_package.py tests/python/test_core_arrays.py tests/python/test_search.py tests/python/test_data.py tests/python/test_selfplay.py tests/python/test_arena.py -q` | passed | 28 tests、docstring/repr と責務別 Python 回帰 |
 | `uv run python -m pytest tests/python/test_search.py tests/python/test_selfplay.py tests/python/test_arena.py -q` | passed | 17 tests、MCTS/self-play/Arena の競合と回帰 |
 | `cargo test -p quartors-python --locked` | passed | 1 test、PyO3 FFI panic containment |
-| `uv run python -m pytest tests/python` | not run | final public Python API gate |
+| `uv run python -m pytest tests/python` | passed | 34 tests |
 | `uv run maturin build --locked` | passed | CPython 3.13 Windows wheel を再構築 |
 | `uv run python tests/python/verify_wheel.py` | passed | wheel内容、clean venv install、34 tests、4 public-only consumer smokes |
+| CI YAML parse | passed | `.github/workflows/ci.yml` を PyYAML で構文解析 |
 
 ## 10. 先送り事項
 
