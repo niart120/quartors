@@ -116,14 +116,13 @@ jobs:
           python-version: "3.13"
           enable-cache: true
           cache-dependency-glob: |
-            Cargo.lock
             uv.lock
 
       - name: Check lockfile
         run: uv lock --check
 
       - name: Sync dependencies
-        run: uv sync --locked --dev
+        run: uv sync --locked --dev --no-install-project
 
       - name: Check Python formatting
         run: uv run ruff format --check .
@@ -164,11 +163,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
           cache-dependency-glob: |
-            Cargo.lock
             uv.lock
 
       - name: Sync dependencies
-        run: uv sync --locked --dev
+        run: uv sync --locked --dev --no-install-project
 
       - name: Install the native package in the test environment
         run: uv run maturin develop --locked
