@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods};
+use numpy::{
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods, PyReadonlyArray1,
+    PyReadonlyArray2,
+};
 use pyo3::{
     create_exception,
     exceptions::{PyException, PyValueError},
@@ -17,9 +20,15 @@ use quartors_data::{
     Dataset as RustDataset, DatasetError as RustDatasetError, SampleBatch as RustSampleBatch,
 };
 use quartors_search::{
-    ActionSelectionError, ConfigError, Mcts as RustMcts, MctsConfig as RustMctsConfig,
+    ActionSelectionError, ConfigError, Evaluation, Mcts as RustMcts, MctsConfig as RustMctsConfig,
     RolloutConfigError, RolloutEvaluator as RustRolloutEvaluator, RootNoise, RootNoiseError,
     SearchError, SearchResult as RustSearchResult, UniformEvaluator as RustUniformEvaluator,
+};
+use quartors_selfplay::{
+    ConfigError as RustSelfPlayConfigError, InferenceBatch as RustInferenceBatch,
+    SelfPlayConfig as RustSelfPlayConfig, SelfPlayProgress as RustSelfPlayProgress,
+    SelfPlaySession as RustSelfPlaySession, SelfPlaySummary as RustSelfPlaySummary,
+    SessionError as RustSessionError,
 };
 
 create_exception!(quartors_python, QuartorsError, PyException);
@@ -27,6 +36,7 @@ create_exception!(quartors_python, IllegalActionError, QuartorsError);
 create_exception!(quartors_python, TerminalStateError, QuartorsError);
 create_exception!(quartors_python, InvalidConfigurationError, QuartorsError);
 create_exception!(quartors_python, ProtocolError, QuartorsError);
+create_exception!(quartors_python, InvalidInferenceError, QuartorsError);
 create_exception!(quartors_python, DatasetError, QuartorsError);
 create_exception!(quartors_python, VersionMismatchError, DatasetError);
 create_exception!(quartors_python, CorruptDatasetError, DatasetError);
@@ -407,6 +417,359 @@ fn search_call_error(error: SearchCallError) -> PyErr {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_selfplay_config(
+    games: u64,
+    concurrent_games: usize,
+    simulations: u32,
+    c_puct: f32,
+    max_nodes: Option<usize>,
+    temperature: f32,
+    temperature_until_ply: u8,
+    dirichlet_alpha: f32,
+    root_noise_fraction: f32,
+    seed: u64,
+    model_version: u64,
+    max_buffered_samples: usize,
+) -> PyResult<RustSelfPlayConfig> {
+    let mcts = RustMctsConfig::new(simulations, c_puct, max_nodes).map_err(config_error)?;
+    RustSelfPlayConfig::new(games, concurrent_games, mcts)
+        .map_err(selfplay_config_error)?
+        .with_temperature_schedule(temperature, temperature_until_ply)
+        .map_err(selfplay_config_error)?
+        .with_root_noise(dirichlet_alpha, root_noise_fraction)
+        .map_err(selfplay_config_error)?
+        .with_seed(seed)
+        .with_model_version(model_version)
+        .with_max_buffered_samples(max_buffered_samples)
+        .map_err(selfplay_config_error)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[pyfunction]
+fn validate_selfplay_config(
+    games: u64,
+    concurrent_games: usize,
+    simulations: u32,
+    c_puct: f32,
+    max_nodes: Option<usize>,
+    temperature: f32,
+    temperature_until_ply: u8,
+    dirichlet_alpha: f32,
+    root_noise_fraction: f32,
+    seed: u64,
+    model_version: u64,
+    max_buffered_samples: usize,
+) -> PyResult<()> {
+    build_selfplay_config(
+        games,
+        concurrent_games,
+        simulations,
+        c_puct,
+        max_nodes,
+        temperature,
+        temperature_until_ply,
+        dirichlet_alpha,
+        root_noise_fraction,
+        seed,
+        model_version,
+        max_buffered_samples,
+    )
+    .map(|_| ())
+}
+
+#[pyclass(
+    name = "_InferenceBatch",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone)]
+struct PyInferenceBatch {
+    inner: RustInferenceBatch,
+}
+
+#[pymethods]
+impl PyInferenceBatch {
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[getter]
+    fn id(&self) -> u64 {
+        self.inner.id()
+    }
+
+    #[getter]
+    fn observations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray4<f32>>> {
+        let mut values = Vec::with_capacity(self.inner.len() * OBSERVATION_SIZE);
+        for state in self.inner.states() {
+            let mut observation = [0.0; OBSERVATION_SIZE];
+            state
+                .observation_v1(&mut observation)
+                .map_err(|error| QuartorsError::new_err(error.to_string()))?;
+            values.extend_from_slice(&observation);
+        }
+        let array = values
+            .into_pyarray(py)
+            .reshape([self.inner.len(), 10, 4, 4])?;
+        make_readonly(&array)?;
+        Ok(array)
+    }
+
+    #[getter]
+    fn action_masks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
+        for state in self.inner.states() {
+            values.extend_from_slice(&state.action_mask());
+        }
+        let array = values
+            .into_pyarray(py)
+            .reshape([self.inner.len(), ACTION_SIZE])?;
+        make_readonly(&array)?;
+        Ok(array)
+    }
+
+    #[getter]
+    fn model_slots<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
+        readonly_array(self.inner.model_slots().to_vec().into_pyarray(py))
+    }
+}
+
+#[pyclass(
+    name = "_SelfPlayProgress",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone, Copy)]
+struct PySelfPlayProgress {
+    inner: RustSelfPlayProgress,
+}
+
+#[pymethods]
+impl PySelfPlayProgress {
+    #[getter]
+    fn games_started(&self) -> u64 {
+        self.inner.games_started()
+    }
+
+    #[getter]
+    fn games_completed(&self) -> u64 {
+        self.inner.games_completed()
+    }
+
+    #[getter]
+    fn active_games(&self) -> usize {
+        self.inner.active_games()
+    }
+
+    #[getter]
+    fn buffered_samples(&self) -> usize {
+        self.inner.buffered_samples()
+    }
+
+    #[getter]
+    fn waiting_for_inference(&self) -> usize {
+        self.inner.waiting_for_inference()
+    }
+
+    #[getter]
+    fn has_outstanding_batch(&self) -> bool {
+        self.inner.has_outstanding_batch()
+    }
+}
+
+#[pyclass(
+    name = "_SelfPlaySummary",
+    frozen,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone, Copy)]
+struct PySelfPlaySummary {
+    inner: RustSelfPlaySummary,
+}
+
+#[pymethods]
+impl PySelfPlaySummary {
+    #[getter]
+    fn games_completed(&self) -> u64 {
+        self.inner.games_completed()
+    }
+
+    #[getter]
+    fn samples_generated(&self) -> usize {
+        self.inner.samples_generated()
+    }
+
+    #[getter]
+    fn p0_wins(&self) -> u64 {
+        self.inner.p0_wins()
+    }
+
+    #[getter]
+    fn p1_wins(&self) -> u64 {
+        self.inner.p1_wins()
+    }
+
+    #[getter]
+    fn draws(&self) -> u64 {
+        self.inner.draws()
+    }
+
+    #[getter]
+    fn average_plies(&self) -> f32 {
+        self.inner.average_plies()
+    }
+}
+
+#[pyclass(
+    name = "_SelfPlaySession",
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+struct PySelfPlaySession {
+    inner: RustSelfPlaySession,
+}
+
+#[pymethods]
+impl PySelfPlaySession {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        games: u64,
+        concurrent_games: usize,
+        simulations: u32,
+        c_puct: f32,
+        max_nodes: Option<usize>,
+        temperature: f32,
+        temperature_until_ply: u8,
+        dirichlet_alpha: f32,
+        root_noise_fraction: f32,
+        seed: u64,
+        model_version: u64,
+        max_buffered_samples: usize,
+    ) -> PyResult<Self> {
+        let config = build_selfplay_config(
+            games,
+            concurrent_games,
+            simulations,
+            c_puct,
+            max_nodes,
+            temperature,
+            temperature_until_ply,
+            dirichlet_alpha,
+            root_noise_fraction,
+            seed,
+            model_version,
+            max_buffered_samples,
+        )?;
+        Ok(Self {
+            inner: RustSelfPlaySession::new(config),
+        })
+    }
+
+    #[getter]
+    fn is_finished(&self) -> bool {
+        self.inner.is_finished()
+    }
+
+    #[getter]
+    fn progress(&self) -> PySelfPlayProgress {
+        PySelfPlayProgress {
+            inner: self.inner.progress(),
+        }
+    }
+
+    fn next_inference_batch(
+        &mut self,
+        max_batch_size: usize,
+    ) -> PyResult<Option<PyInferenceBatch>> {
+        self.inner
+            .next_inference_batch(max_batch_size)
+            .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
+            .map_err(session_error)
+    }
+
+    fn submit_inference(
+        &mut self,
+        batch_id: u64,
+        policy_logits: PyReadonlyArray2<'_, f32>,
+        values: PyReadonlyArray1<'_, f32>,
+    ) -> PyResult<()> {
+        let policy = policy_logits.as_array();
+        let values = values.as_array();
+        let expected = policy.nrows();
+        if policy.ncols() != ACTION_SIZE {
+            return Err(InvalidInferenceError::new_err(format!(
+                "policy_logits shape must be ({expected}, {ACTION_SIZE}), got {:?}",
+                policy.shape()
+            )));
+        }
+        if values.len() != expected {
+            return Err(InvalidInferenceError::new_err(format!(
+                "values shape must be ({expected},), got {:?}",
+                values.shape()
+            )));
+        }
+        let evaluations = policy
+            .outer_iter()
+            .zip(values)
+            .map(|(row, &value_for_actor)| {
+                let mut policy_logits = [0.0; ACTION_SIZE];
+                for (target, &value) in policy_logits.iter_mut().zip(row) {
+                    *target = value;
+                }
+                Evaluation {
+                    policy_logits,
+                    value_for_actor,
+                }
+            })
+            .collect::<Vec<_>>();
+        self.inner
+            .submit_inference(batch_id, &evaluations)
+            .map_err(session_error)
+    }
+
+    fn drain_samples(&mut self, max_samples: Option<usize>) -> Option<PySampleBatch> {
+        self.inner
+            .drain_samples(max_samples)
+            .map(|inner| PySampleBatch { inner })
+    }
+
+    fn finish(&self) -> PyResult<PySelfPlaySummary> {
+        self.inner
+            .finish()
+            .map(|inner| PySelfPlaySummary { inner })
+            .map_err(session_error)
+    }
+}
+
+fn selfplay_config_error(error: RustSelfPlayConfigError) -> PyErr {
+    InvalidConfigurationError::new_err(error.to_string())
+}
+
+fn session_error(error: RustSessionError) -> PyErr {
+    match error {
+        RustSessionError::InvalidEvaluation(_) => InvalidInferenceError::new_err(error.to_string()),
+        RustSessionError::ZeroMaxBatchSize
+        | RustSessionError::BatchOutstanding { .. }
+        | RustSessionError::BatchIdMismatch { .. }
+        | RustSessionError::BatchAlreadySubmitted { .. }
+        | RustSessionError::UnknownBatch { .. }
+        | RustSessionError::EvaluationCountMismatch { .. }
+        | RustSessionError::NotFinished => ProtocolError::new_err(error.to_string()),
+        RustSessionError::RootNoise(_) | RustSessionError::ActionSelection(_) => {
+            InvalidConfigurationError::new_err(error.to_string())
+        }
+        RustSessionError::Search(_)
+        | RustSessionError::Sample(_)
+        | RustSessionError::InvalidSearchAction
+        | RustSessionError::CounterOverflow => QuartorsError::new_err(error.to_string()),
+    }
+}
+
 #[pyclass(
     name = "_SampleBatch",
     frozen,
@@ -628,12 +991,17 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<PyState>()?;
     module.add_class::<PySearchResult>()?;
+    module.add_class::<PyInferenceBatch>()?;
+    module.add_class::<PySelfPlayProgress>()?;
+    module.add_class::<PySelfPlaySummary>()?;
+    module.add_class::<PySelfPlaySession>()?;
     module.add_class::<PySampleBatch>()?;
     module.add_class::<PyDataset>()?;
     module.add_function(wrap_pyfunction!(py_transform_action, module)?)?;
     module.add_function(wrap_pyfunction!(encode_states, module)?)?;
     module.add_function(wrap_pyfunction!(validate_mcts_config, module)?)?;
     module.add_function(wrap_pyfunction!(validate_rollout_config, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_selfplay_config, module)?)?;
     module.add_function(wrap_pyfunction!(search, module)?)?;
     module.add("QuartorsError", module.py().get_type::<QuartorsError>())?;
     module.add(
@@ -649,6 +1017,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<InvalidConfigurationError>(),
     )?;
     module.add("ProtocolError", module.py().get_type::<ProtocolError>())?;
+    module.add(
+        "InvalidInferenceError",
+        module.py().get_type::<InvalidInferenceError>(),
+    )?;
     module.add("DatasetError", module.py().get_type::<DatasetError>())?;
     module.add(
         "VersionMismatchError",
