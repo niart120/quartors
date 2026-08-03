@@ -2,26 +2,34 @@
 
 from __future__ import annotations
 
+import json
+import math
+import os
 import sys
 import threading
 from dataclasses import dataclass
 from enum import IntEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Self
+
+import numpy as np
 
 from . import _native
 from ._native import (
+    CorruptDatasetError,
+    DatasetError,
     IllegalActionError,
     InvalidConfigurationError,
     ProtocolError,
     QuartorsError,
     TerminalStateError,
+    VersionMismatchError,
 )
 from ._native import __version__ as __version__
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
-    import numpy as np
     import numpy.typing as npt
 
 ACTION_SIZE: Final = 16
@@ -94,6 +102,22 @@ def _expected_type_error(name: str, expected: str, value: object) -> TypeError:
 
 def _search_running_error() -> ProtocolError:
     return ProtocolError("search is already running on this Mcts instance")
+
+
+def _temperature_error(value: object) -> InvalidConfigurationError:
+    return InvalidConfigurationError(f"temperature must be a positive finite number, got {value!r}")
+
+
+def _empty_policy_error() -> DatasetError:
+    return DatasetError("visit counts cannot produce finite non-empty policy targets")
+
+
+def _metadata_error() -> CorruptDatasetError:
+    return CorruptDatasetError("dataset metadata must be a JSON object")
+
+
+def _batch_size_error(value: object) -> DatasetError:
+    return DatasetError(f"batch_size must be a positive integer, got {value!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +337,123 @@ class SearchResult:
         return self.__value.select_action(temperature, seed)
 
 
+class SampleBatch:
+    """Immutable training arrays decoded from one dataset batch."""
+
+    __slots__ = ("__value",)
+
+    def __init__(self, value: _native._SampleBatch) -> None:
+        """Wrap one native immutable batch."""
+        self.__value = value
+
+    def __len__(self) -> int:
+        """Return the sample count."""
+        return len(self.__value)
+
+    @property
+    def observations(self) -> npt.NDArray[np.float32]:
+        """Read-only C-contiguous observations with shape ``(N, 10, 4, 4)``."""
+        return self.__value.observations
+
+    @property
+    def action_masks(self) -> npt.NDArray[np.bool_]:
+        """Read-only C-contiguous legal masks with shape ``(N, 16)``."""
+        return self.__value.action_masks
+
+    @property
+    def visit_counts(self) -> npt.NDArray[np.uint32]:
+        """Read-only C-contiguous root visits with shape ``(N, 16)``."""
+        return self.__value.visit_counts
+
+    @property
+    def value_targets(self) -> npt.NDArray[np.float32]:
+        """Read-only actor-perspective values with shape ``(N,)``."""
+        return self.__value.value_targets
+
+    @property
+    def actors(self) -> npt.NDArray[np.uint8]:
+        """Read-only actor identifiers with shape ``(N,)``."""
+        return self.__value.actors
+
+    @property
+    def phases(self) -> npt.NDArray[np.uint8]:
+        """Read-only phase identifiers with shape ``(N,)``."""
+        return self.__value.phases
+
+    @property
+    def plies(self) -> npt.NDArray[np.uint8]:
+        """Read-only ply counts with shape ``(N,)``."""
+        return self.__value.plies
+
+    @property
+    def game_ids(self) -> npt.NDArray[np.uint64]:
+        """Read-only stable game identifiers with shape ``(N,)``."""
+        return self.__value.game_ids
+
+    @property
+    def model_versions(self) -> npt.NDArray[np.uint64]:
+        """Read-only source model versions with shape ``(N,)``."""
+        return self.__value.model_versions
+
+    def policy_targets(self, temperature: float = 1.0) -> npt.NDArray[np.float32]:
+        """Normalize temperature-adjusted root visits row by row."""
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
+            raise _temperature_error(temperature)
+        temperature = float(temperature)
+        if not math.isfinite(temperature) or temperature <= 0.0:
+            raise _temperature_error(temperature)
+        visits = self.visit_counts.astype(np.float64, copy=True)
+        if np.any(visits.sum(axis=1) == 0.0):
+            raise _empty_policy_error()
+        logits = np.full_like(visits, -np.inf)
+        np.log(visits, out=logits, where=visits > 0.0)
+        logits /= temperature
+        logits -= logits.max(axis=1, keepdims=True)
+        adjusted = np.exp(logits)
+        totals = adjusted.sum(axis=1, keepdims=True)
+        policy = np.asarray(adjusted / totals, dtype=np.float32, order="C")
+        policy.setflags(write=False)
+        return policy
+
+
+class Dataset:
+    """Completed versioned training dataset opened through the public API."""
+
+    __slots__ = ("__metadata", "__value")
+
+    def __init__(self, value: _native._Dataset) -> None:
+        """Wrap a validated native dataset."""
+        self.__value = value
+        metadata = json.loads(value.metadata_json)
+        if not isinstance(metadata, dict):
+            raise _metadata_error()
+        self.__metadata = MappingProxyType(metadata)
+
+    @classmethod
+    def open(cls, path: os.PathLike[str] | str) -> Self:
+        """Open a completed dataset and validate its structure."""
+        return cls(_native._Dataset.open(os.fspath(path)))
+
+    def __len__(self) -> int:
+        """Return the manifest sample count."""
+        return len(self.__value)
+
+    @property
+    def metadata(self) -> Mapping[str, object]:
+        """Read-only top-level mapping from the versioned manifest."""
+        return self.__metadata
+
+    def iter_batches(self, batch_size: int) -> Iterator[SampleBatch]:
+        """Yield saved samples in deterministic order."""
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
+            raise _batch_size_error(batch_size)
+        return (SampleBatch(batch) for batch in self.__value.read_batches(batch_size))
+
+    def validate(self, *, deep: bool = False) -> None:
+        """Validate structure and optionally checksums and sample semantics."""
+        self.__value.validate(deep=deep)
+
+
 class Mcts:
     """Single-owner PUCT search using a built-in Rust evaluator."""
 
@@ -414,6 +555,9 @@ __all__ = [
     "OBSERVATION_VERSION",
     "STATE_ENCODING_VERSION",
     "BoardSymmetry",
+    "CorruptDatasetError",
+    "Dataset",
+    "DatasetError",
     "IllegalActionError",
     "InvalidConfigurationError",
     "Mcts",
@@ -424,10 +568,12 @@ __all__ = [
     "ProtocolError",
     "QuartorsError",
     "RolloutEvaluator",
+    "SampleBatch",
     "SearchResult",
     "State",
     "TerminalStateError",
     "UniformEvaluator",
+    "VersionMismatchError",
     "__version__",
     "encode_states",
     "transform_action",

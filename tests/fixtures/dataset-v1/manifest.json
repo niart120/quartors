@@ -1,0 +1,26 @@
+{
+  "dataset_format_version": 1,
+  "engine_version": "0.1.0",
+  "action_encoding_version": 1,
+  "observation_version": 1,
+  "state_encoding_version": 1,
+  "complete": true,
+  "sample_count": 2,
+  "game_count": 2,
+  "metadata": {
+    "fixture": "dataset-v1",
+    "samples": 2
+  },
+  "shards": [
+    {
+      "path": "shards/000000.qds",
+      "sample_count": 1,
+      "sha256": "fbca54b7150cc9a71dc82ee6e780a7a2af726cc80e59a1e21f2b6503c2b19edd"
+    },
+    {
+      "path": "shards/000001.qds",
+      "sample_count": 1,
+      "sha256": "23fd646be5e2b3eb5c48dad958a024f1a79e5721707bb4dbe9dc1c30825aa037"
+    }
+  ]
+}

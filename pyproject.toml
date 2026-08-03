@@ -149,7 +149,7 @@ error-on-warning = true
 output-format = "concise"
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-config --strict-markers --basetemp=tmp/pytest"
+addopts = "-ra --strict-config --strict-markers --basetemp=.pytest-tmp"
 testpaths = ["tests/python"]
 xfail_strict = true
 empty_parameter_set_mark = "fail_at_collect"
