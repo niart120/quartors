@@ -1,0 +1,202 @@
+//! Core game-state and array conversion bindings.
+
+use crate::{error::*, prelude::*};
+
+pub(crate) type PyEncodedBatch<'py> = (Bound<'py, PyArray4<f32>>, Bound<'py, PyArray2<bool>>);
+
+#[pyclass(
+    name = "_State",
+    frozen,
+    eq,
+    hash,
+    skip_from_py_object,
+    module = "quartors._native"
+)]
+#[derive(Clone, Eq, Hash, PartialEq)]
+pub(crate) struct PyState {
+    pub(crate) inner: State,
+}
+
+#[pymethods]
+impl PyState {
+    #[staticmethod]
+    fn initial(first_selector: u8) -> PyResult<Self> {
+        let first_selector = match first_selector {
+            0 => Player::P0,
+            1 => Player::P1,
+            value => {
+                return Err(PyValueError::new_err(format!(
+                    "first_selector must be Player.P0 (0) or Player.P1 (1), got {value}"
+                )));
+            }
+        };
+        Ok(Self {
+            inner: State::initial(first_selector),
+        })
+    }
+
+    #[getter]
+    fn actor(&self) -> Option<u8> {
+        self.inner.actor().map(|player| player as u8)
+    }
+    #[getter]
+    fn phase(&self) -> Option<u8> {
+        self.inner.phase().map(|phase| phase as u8)
+    }
+    #[getter]
+    fn ply(&self) -> u8 {
+        self.inner.ply()
+    }
+    #[getter]
+    fn placement_count(&self) -> u8 {
+        self.inner.placement_count()
+    }
+    #[getter]
+    fn board(&self) -> Vec<i8> {
+        self.inner
+            .board()
+            .map(|piece| piece.map_or(-1, |piece| piece.id() as i8))
+            .to_vec()
+    }
+    #[getter]
+    fn selected_piece(&self) -> Option<u8> {
+        self.inner.selected_piece().map(quartors_core::Piece::id)
+    }
+    #[getter]
+    fn remaining_mask(&self) -> u16 {
+        self.inner.remaining_mask()
+    }
+    #[getter]
+    fn legal_mask_bits(&self) -> u16 {
+        self.inner.legal_mask_bits()
+    }
+    #[getter]
+    fn is_terminal(&self) -> bool {
+        self.inner.is_terminal()
+    }
+    #[getter]
+    fn outcome(&self) -> Option<u8> {
+        self.inner.outcome().map(|outcome| match outcome {
+            Outcome::Draw => 0,
+            Outcome::P0Win => 1,
+            Outcome::P1Win => 2,
+        })
+    }
+    #[getter]
+    fn returns(&self) -> (f32, f32) {
+        let [player_zero, player_one] = self.inner.returns();
+        (player_zero, player_one)
+    }
+    fn legal_actions(&self) -> Vec<u8> {
+        self.inner
+            .legal_actions()
+            .into_iter()
+            .map(Action::id)
+            .collect()
+    }
+    fn action_mask<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
+        self.inner.action_mask().to_vec().into_pyarray(py)
+    }
+    fn apply(&self, action: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let action = extract_action(action)?;
+        self.inner
+            .apply(action)
+            .map(|inner| Self { inner })
+            .map_err(illegal_action_error)
+    }
+    fn observation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let mut observation = [0.0; OBSERVATION_SIZE];
+        self.inner
+            .observation_v1(&mut observation)
+            .map_err(|error| TerminalStateError::new_err(error.to_string()))?;
+        observation.to_vec().into_pyarray(py).reshape([10, 4, 4])
+    }
+    fn transform(&self, symmetry: u8) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.transform(extract_symmetry(symmetry)?),
+        })
+    }
+    fn render(&self) -> String {
+        self.inner.render()
+    }
+}
+
+fn extract_action(value: &Bound<'_, PyAny>) -> PyResult<Action> {
+    let display = value.str()?.to_string();
+    if value.is_instance_of::<PyBool>() {
+        return Err(IllegalActionError::new_err(format!(
+            "action must be an integer in 0..15, got {display}"
+        )));
+    }
+    let raw = value.extract::<i64>().map_err(|_| {
+        IllegalActionError::new_err(format!("action must be an integer in 0..15, got {display}"))
+    })?;
+    let raw = u8::try_from(raw).map_err(|_| {
+        IllegalActionError::new_err(format!("action {display} is outside the valid range 0..16"))
+    })?;
+    Action::try_from(raw).map_err(|error| IllegalActionError::new_err(error.to_string()))
+}
+
+fn illegal_action_error(error: IllegalAction) -> PyErr {
+    IllegalActionError::new_err(error.to_string())
+}
+
+fn extract_phase(value: u8) -> PyResult<Phase> {
+    match value {
+        0 => Ok(Phase::Select),
+        1 => Ok(Phase::Place),
+        _ => Err(PyValueError::new_err(format!(
+            "phase must be Phase.SELECT (0) or Phase.PLACE (1), got {value}"
+        ))),
+    }
+}
+
+fn extract_symmetry(value: u8) -> PyResult<BoardSymmetry> {
+    match value {
+        0 => Ok(BoardSymmetry::Identity),
+        1 => Ok(BoardSymmetry::Rotate90),
+        2 => Ok(BoardSymmetry::Rotate180),
+        3 => Ok(BoardSymmetry::Rotate270),
+        4 => Ok(BoardSymmetry::FlipHorizontal),
+        5 => Ok(BoardSymmetry::FlipVertical),
+        6 => Ok(BoardSymmetry::FlipMainDiagonal),
+        7 => Ok(BoardSymmetry::FlipAntiDiagonal),
+        _ => Err(PyValueError::new_err(format!(
+            "board symmetry must be in 0..8, got {value}"
+        ))),
+    }
+}
+
+#[pyfunction(name = "transform_action")]
+pub(crate) fn py_transform_action(
+    action: &Bound<'_, PyAny>,
+    phase: u8,
+    symmetry: u8,
+) -> PyResult<u8> {
+    Ok(transform_action(
+        extract_action(action)?,
+        extract_phase(phase)?,
+        extract_symmetry(symmetry)?,
+    )
+    .id())
+}
+
+#[pyfunction]
+pub(crate) fn encode_states<'py>(
+    py: Python<'py>,
+    states: Vec<PyRef<'_, PyState>>,
+) -> PyResult<PyEncodedBatch<'py>> {
+    let mut observations = Vec::with_capacity(states.len() * OBSERVATION_SIZE);
+    let mut masks = Vec::with_capacity(states.len() * ACTION_SIZE);
+    for state in &states {
+        let mut observation = [0.0; OBSERVATION_SIZE];
+        encode_observation_v1(&state.inner, &mut observation)
+            .map_err(|error| TerminalStateError::new_err(error.to_string()))?;
+        observations.extend_from_slice(&observation);
+        masks.extend_from_slice(&state.inner.action_mask());
+    }
+    let count = states.len();
+    let observations = observations.into_pyarray(py).reshape([count, 10, 4, 4])?;
+    let masks = masks.into_pyarray(py).reshape([count, ACTION_SIZE])?;
+    Ok((observations, masks))
+}
