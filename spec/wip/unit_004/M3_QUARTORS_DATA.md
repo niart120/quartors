@@ -75,7 +75,7 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | refactor-skipped | `TrainingSample` と format v1 codec が state、visits、IDs、final outcome を112 byteで往復し、未知版・不正header/record/reservedを分類して拒否する | new / edge | unit | red は公開 sample API 欠落の compile failure。green は sample 3件、codec 4件。codec offset は専用moduleに閉じており追加refactorなし |
 | refactor-done | dataset writer/reader が1件、shard境界直前/直後、複数shardを保存順で往復し、close前・空・既存pathを完成扱いにしない | new / edge | integration | red は Dataset API 欠落の compile failure。green は境界1/2/3件と複数shard 7件、incomplete、empty/existing path の3 tests。不要なclose状態flagを除去して同じtestを再確認 |
 | refactor-skipped | shallow/deep validation がchecksum、1 byte破損、truncation、unknown version、incomplete、非合法visit、状態不変条件を区別して検出する | edge / regression | integration | red は完成manifestとincomplete marker併存の見逃し。green はmarker、checksum、truncation/count、unknown/incomplete、checksum一致の非合法visitの5 tests。構造/意味検証の分離が明確なため追加refactorなし |
-| todo | checked-in format v1 fixture をRustで読み、同一論理sample、件数、checksumを後方互換契約として固定する | regression | integration | fixture bytesを保存 |
+| refactor-skipped | checked-in format v1 fixture をRustで読み、同一論理sample、件数、checksumを後方互換契約として固定する | regression | integration | red はfixture manifest不在。writer生成の2 samples/2 shardsを保存し、deep validation、actor/phase/visits/IDs/outcome/valueを固定。専用generatorとtestの責務が明確なため追加refactorなし |
 | todo | Python `Dataset` / `SampleBatch` が保存順と全配列のshape/dtype/read-only/C-contiguous、温度付きpolicyを満たし、版不一致と破損を個別例外にする | new / package | package | top-level API、GIL解放、Maturin/wheelを含む |
 
 ## 7. 設計メモ
