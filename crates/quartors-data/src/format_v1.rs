@@ -4,7 +4,10 @@ use quartors_core::{
     ACTION_ENCODING_VERSION, ACTION_SIZE, STATE_ENCODING_SIZE, STATE_ENCODING_VERSION, State,
 };
 
-use crate::{TrainingSample, decode_outcome, encode_outcome};
+use crate::{
+    TrainingSample,
+    sample::{decode_outcome, encode_outcome},
+};
 
 pub(crate) const DATASET_FORMAT_VERSION: u16 = 1;
 pub(crate) const HEADER_SIZE: usize = 32;
