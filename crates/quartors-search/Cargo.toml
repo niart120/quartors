@@ -14,5 +14,12 @@ quartors-core.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 
+[dev-dependencies]
+criterion = "0.7.0"
+
+[[bench]]
+name = "search"
+harness = false
+
 [lints]
 workspace = true
