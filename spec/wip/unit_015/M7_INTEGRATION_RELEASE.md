@@ -67,7 +67,7 @@
 |---|---|---|---|---|
 | refactor-skipped | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | red は fixture 不在で6件失敗。green は独立 fixture、README example、wheel-only clean venv acceptance。既存 M6 verifierへ接続し、追加の構造変更なし |
 | refactor-done | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | red は changelog/verifier 不在。green は release wheel、拡張 sdist、sdist-only release rebuild。相対出力先を絶対化し検証器を自己完結化 |
-| todo | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | Trusted Publisher と runbook を同期する |
+| refactor-skipped | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | red は workflow/runbook/version guard 不在で3件失敗。green は6 wheel matrix、sdist/extras/checksum/provenance、OIDC publish、版 guard。追加の構造変更なし |
 | todo | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | benchmark は非 blocking baseline |
 | todo | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | production publish は stop condition として区別する |
 
@@ -109,6 +109,13 @@
 | `uv run maturin build --release --locked` | passed | release profile CPython 3.13 Windows wheel、CycloneDX SBOMを含む |
 | `uv run maturin sdist --out target/wheels` | passed | changelog、API docs、format v1 fixtureを含む sdist |
 | `uv run python scripts/verify_release_artifacts.py ...` | passed | metadata/license/typed/native/SBOMを検査し、sdistだけから release wheelを再構築 |
+| `uv run python -m pytest tests/release/test_workflow_contract.py -q` | red / passed | red は workflow/runbook/version guard 不在で3件失敗。green は jobs/matrix/SHA pin/runbookと不正tagを検査する6 tests |
+| `uv run ruff format --check scripts/check_release_version.py tests/release/test_workflow_contract.py` | passed | item 3 formatting |
+| `uv run ruff check scripts/check_release_version.py tests/release/test_workflow_contract.py` | passed | item 3 lint |
+| `uv run ty check scripts/check_release_version.py tests/release/test_workflow_contract.py --no-progress` | passed | item 3 typing |
+| `uv run python scripts/check_release_version.py --tag v0.1.0 --print-version` | passed | Python/Cargo/Cargo.lock と candidate tag が0.1.0で一致 |
+| workflow YAML parse | passed | `ci.yml` と `release.yml` を PyYAML safe loader で構文解析 |
+| docs-quality-review | passed | runbook、workflow、roadmap、metadata の environment/tag/artifact/未公開境界を照合。relative links に不一致なし |
 
 ## 10. 先送り事項
 
