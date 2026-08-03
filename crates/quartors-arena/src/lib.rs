@@ -11,7 +11,7 @@ use quartors_core::{Action, MAX_PLIES, Outcome, Player, State};
 use quartors_search::{
     ActionSelectionError, Evaluation, EvaluationError, InferenceBatch, InferenceBatchError,
     LeafRequest, Mcts, MctsConfig, RolloutConfigError, RolloutEvaluator, SearchAdvance,
-    SearchError, SearchMachine, SearchMachineError,
+    SearchError, SearchMachine, SearchMachineError, SearchResult,
 };
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -388,11 +388,10 @@ impl BuiltInAgent {
                     .nth(index)
                     .ok_or(ArenaError::NoLegalActions)
             }
-            Self::Rollout(mcts) => mcts
-                .search(state, seed)
-                .map_err(ArenaError::Search)?
-                .select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
-                .map_err(ArenaError::ActionSelection),
+            Self::Rollout(mcts) => {
+                let result = mcts.search(state, seed).map_err(ArenaError::Search)?;
+                select_arena_action(&result, seed).map_err(ArenaError::ActionSelection)
+            }
         }
     }
 }
@@ -527,12 +526,12 @@ impl SessionAgent {
                     .map(Some)
                     .ok_or(SessionError::NoLegalActions)
             }
-            Self::Rollout(mcts) => mcts
-                .search(state, seed)
-                .map_err(SessionError::Search)?
-                .select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
-                .map(Some)
-                .map_err(SessionError::ActionSelection),
+            Self::Rollout(mcts) => {
+                let result = mcts.search(state, seed).map_err(SessionError::Search)?;
+                select_arena_action(&result, seed)
+                    .map(Some)
+                    .map_err(SessionError::ActionSelection)
+            }
             Self::External { .. } => Ok(None),
         }
     }
@@ -616,8 +615,7 @@ impl ActiveArenaGame {
                     return Ok(None);
                 }
                 SearchAdvance::Complete(result) => {
-                    let action = result
-                        .select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
+                    let action = select_arena_action(&result, seed)
                         .map_err(SessionError::ActionSelection)?;
                     self.search = None;
                     if let Some(completed) = self.apply_action(action)? {
@@ -1095,6 +1093,10 @@ fn play_builtin_game(
 
 fn move_seed(game_seed: u64, ply: u8, actor: Player) -> u64 {
     mix_seed(game_seed ^ u64::from(ply).wrapping_mul(2) ^ u64::from(actor as u8))
+}
+
+fn select_arena_action(result: &SearchResult, seed: u64) -> Result<Action, ActionSelectionError> {
+    result.select_action(0.0, mix_seed(seed ^ 0xa076_1d64_78bd_642f))
 }
 
 /// Deterministic agent-role assignment for one scheduled game.
