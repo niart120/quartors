@@ -95,9 +95,10 @@ quartors/
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── config.rs
-│   │       ├── external_session.rs
+│   │       ├── error.rs
 │   │       ├── runner.rs
 │   │       ├── scheduler.rs
+│   │       ├── session.rs
 │   │       ├── summary.rs
 │   │       └── trajectory.rs
 │   │
