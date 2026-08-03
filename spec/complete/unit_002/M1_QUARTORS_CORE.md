@@ -103,7 +103,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `bindings/quartors-python/` | modify | M1 PyO3/NumPy binding |
 | `python/quartors/` | modify | top-level re-export、例外、stub |
 | `tests/python/` | modify/new | M1 public API、array、wheel smoke |
-| `spec/wip/unit_002/` | new | M1 作業記録 |
+| `spec/complete/unit_002/` | new | M1 完了記録 |
 
 ## 9. 検証
 
@@ -121,7 +121,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 | `cargo test -p quartors-core --release criterion_baseline_for_apply_unchecked -- --ignored --nocapture` | passed | crate-private methodを公開せず直接測定し、Windows release基準4.87 ns |
 | `cargo +nightly fuzz build state_decode` / `safe_actions` | passed | cargo-fuzz 0.13.2、nightly、Windows MSVCで2 targetのrelease build成功 |
 | `cargo +nightly fuzz run state_decode -- -max_total_time=5` | environment blocked | WindowsにLLVM sanitizer DLLがなく`STATUS_DLL_NOT_FOUND`。`--sanitizer none`もMSVC coverage symbol未解決。target固有crashではない |
-| Ubuntu CI `cargo +nightly fuzz run state_decode/safe_actions -- -runs=10000` | not run | CI jobとYAML構文は追加・検査済み。remote実行前のためM1 fuzz出口条件は未証明 |
+| Ubuntu CI `cargo +nightly fuzz run state_decode/safe_actions -- -runs=10000` | passed | [CI run 30774138822](https://github.com/niart120/quartors/actions/runs/30774138822) の `Rust core fuzz smoke` job（91566265873）で両targetが各`#10000 DONE`、crashなし。CI全10 jobsも成功 |
 | `uv lock --check` / `uv sync --locked --dev` | passed | NumPy 2.5.1を含むlock済み28 packages |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python実装、stub、testの11 files、no findings |
 | `uv run maturin develop --locked` | passed | CPython 3.13へ最終native bindingをeditable install |
@@ -134,7 +134,7 @@ Quarto の規則、状態遷移、観測、盤面対称性を `quartors-core` �
 
 ## 10. 未完了事項
 
-- Ubuntu CI の `state_decode` と `safe_actions` を各10000 runs実行し、crashなしを確認する。ローカルWindowsではtarget buildまで成功したが、sanitizer runtime不足により実行結果を代替できない。
+none
 
 ## 11. チェックリスト
 
