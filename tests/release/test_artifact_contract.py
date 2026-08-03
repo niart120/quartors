@@ -29,3 +29,13 @@ def test_release_artifact_inputs_exist() -> None:
     assert verifier.is_file()
     assert "## 0.1.0" in changelog.read_text(encoding="utf-8")
     assert "def main()" in verifier.read_text(encoding="utf-8")
+
+
+def test_readme_describes_the_release_candidate_without_claiming_publication() -> None:
+    """Keep the public entry point aligned with M7's implemented boundary."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "M7の配布準備は未完了" not in readme
+    assert "Python 3.13/3.14" in readme
+    assert "Linux、macOS、Windows" in readme
+    assert "[公開手順](spec/publishing.md)" in readme
+    assert "PyPI へ公開済み" not in readme

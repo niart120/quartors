@@ -69,7 +69,7 @@
 | refactor-done | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | red は changelog/verifier 不在。green は release wheel、拡張 sdist、sdist-only release rebuild。相対出力先を絶対化し検証器を自己完結化 |
 | refactor-skipped | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | red は workflow/runbook/version guard 不在で3件失敗。green は6 wheel matrix、sdist/extras/checksum/provenance、OIDC publish、版 guard。追加の構造変更なし |
 | refactor-done | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | red はdata/Python transfer benchmark、baseline、Miri/license CI不在。green は対象追加と実測。Miriはproperty/fuzzと固定入力を分離し、dataの未対応Windows OS I/Oを除外 |
-| todo | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | production publish は stop condition として区別する |
+| green | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | README stale state を red で検出。local gate green。remote matrix/fuzz確認後にcompleteへ移動する |
 
 ## 7. 設計メモ
 
@@ -125,6 +125,22 @@
 | `C:/tmp/quartors-cargo-deny/bin/cargo-deny.exe check licenses` | passed | cargo-deny 0.19.7、`licenses ok` |
 | 4 Criterion bench targets | passed | core/search/selfplay/data。実測値と条件は`benches/baseline-0.1.0.md` |
 | `uv run python benches/python_transfer.py --rows 32 --iterations 10000` | passed | 32 rows、664,872 calls/s、13,330.7 MiB/s。model inferenceは測定外 |
+| `cargo fmt --all -- --check` | passed | final Rust formatting |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | 6 workspace crates、全target/feature |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | 全 unit/integration/bench harness。coreの明示 ignored baseline 1件以外成功 |
+| `cargo test --doc --workspace --all-features --locked` | passed | 中核5 crates。cdylibはdoc test対象外の既知warningのみ |
+| `cargo build --workspace --all-features --locked` | passed | final workspace build |
+| `cargo metadata --locked --no-deps --format-version 1` | passed | 6 packagesとdata bench targetを確認 |
+| `cargo tree --workspace -i pyo3 --locked` / `-i numpy` | passed | PyO3/NumPyは`quartors-python`だけから到達 |
+| `uv lock --check` | passed | Python lock同期 |
+| `uv run ruff format --check .` | passed | 38 files |
+| `uv run ruff check .` | passed | final Python lint |
+| `uv run ty check --no-progress` | passed | package、release scripts、consumer/contract tests |
+| `uv run maturin develop --locked` | passed | final editable native package |
+| `uv run python -m pytest` | passed | Python 34 tests、release contract 19 tests、計53 tests |
+| final release wheel/sdist/artifact verifier | passed | release build、sdist-only rebuild、metadata/license/SBOM/fixture |
+| final `uv run python tests/python/verify_wheel.py` | passed | clean venv 34 tests、M6 smokes、独立M7 acceptance |
+| agentic-self-review | passed | scope/API/crate graph/docs/local gatesを照合。product API、data/observation/action version変更なし。remote CIとproduction公開だけを未検証として分離 |
 
 ## 10. 先送り事項
 
@@ -135,5 +151,5 @@
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を更新した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / release / public API に触れる場合の gate を記録した
