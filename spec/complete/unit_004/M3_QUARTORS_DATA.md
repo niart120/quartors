@@ -96,22 +96,23 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 | `bindings/quartors-python/` | modify | Dataset/SampleBatch binding と例外変換 |
 | `python/quartors/` | modify | top-level reader API と stub |
 | `tests/python/` | modify/new | M3 array/error/package tests |
-| `spec/wip/unit_004/` | new | M3 作業記録 |
+| `spec/complete/unit_004/` | new | 完了したM3作業記録 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | final Rust gate |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final Rust gate |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | final Rust gate |
-| `cargo build --workspace --all-features --locked` | not run | final workspace gate |
+| `cargo fmt --all -- --check` | passed | workspace全体に差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | data、PyO3/NumPy、全targetを含めwarningなし |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | data unit/integration 18件、core/search回帰、benchmark harnessを確認。core明示benchmark 1件だけignore |
+| `cargo test --doc --workspace --locked` | passed | 中核5 crate。cdylibはdoc test対象外のwarningのみ |
+| `cargo build --workspace --all-features --locked` | passed | 6 workspace crateのdev build成功 |
 | `cargo tree -p quartors-data --edges normal --locked` | passed | normal依存はcore、serde、serde_json、sha2だけ。selfplay/arena/PyO3なし |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | data API、stub、Python testsを含む |
 | `uv run maturin develop --locked` | passed | CPython 3.13へM3 native bindingをeditable install |
 | `uv run python -m pytest -p no:cacheprovider --basetemp=<unique> tests/python` | passed | core/search/data/package 計19 tests |
-| `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
-| isolated CPython 3.13 wheel data smoke | passed | top-level Dataset/SampleBatch、deep validation、shape/dtype/read-only/policyをfixtureで確認 |
+| `uv run maturin build --release --locked` / `uv run --isolated --python 3.14 maturin build --release --locked` | passed | CPython 3.13/3.14 release wheel生成 |
+| isolated CPython 3.13/3.14 wheel data smoke | passed | top-level Dataset/SampleBatch、deep validation、shape/dtype/read-only/policyをfixtureで確認 |
 | `cargo test -p quartors-data` | passed | sample 3件、format v1 codec 4件 |
 | `cargo clippy -p quartors-data --all-targets -- -D warnings` | passed | 最初のRust cycle |
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | self-reviewで検出した未対応let-chainを修正後、宣言MSRVで全target成功 |
@@ -124,5 +125,5 @@ version 1 の manifest と固定長 shard を扱う `quartors-data` を実装す
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を作成した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / public API に触れる gate を記録した
