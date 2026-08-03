@@ -114,20 +114,22 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | 実装後に実行 |
+| `cargo fmt --all -- --check` | passed | workspace全体に差分なし |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | search、benchmark、PyO3/NumPy bindingを含めwarningなし |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | 実装後に実行 |
-| `cargo test --doc --workspace --locked` | not run | 実装後に実行 |
-| `cargo build --workspace --all-features --locked` | not run | 実装後に実行 |
-| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | not run | 実装後に実行 |
-| `cargo tree -p quartors-search --edges normal --locked` | not run | selfplay/arena/data/PyO3が入らないことを確認する |
+| `PROPTEST_CASES=1000 cargo test --workspace --all-targets --all-features --locked` | passed | search 35 tests、core unit/integration/property、benchmark harness、他crateを確認。coreの明示benchmark 1件だけignore |
+| `cargo test --doc --workspace --locked` | passed | 5中核crate。cdylibはdoc test対象外のwarningのみ |
+| `cargo build --workspace --all-features --locked` | passed | 6 workspace crateのdev build成功 |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | 宣言MSRVでsearch、benchmark、PyO3/NumPyを含む全target成功 |
+| `cargo tree -p quartors-search --edges normal --locked` | passed | normal依存はquartors-core、rand、rand_chachaだけでselfplay/arena/data/PyO3/NumPyなし |
+| `RUSTDOCFLAGS="-D warnings" cargo doc -p quartors-search --no-deps --locked` | passed | 公開search APIのrustdoc warningなし |
 | `cargo bench -p quartors-search --bench search --locked -- --warm-up-time 0.1 --measurement-time 0.2 --sample-size 10` | passed | Windows release基準: MCTS Uniform 100 simulations 40.31 µs、branching 16/15/1 は20.77 µs/21.98 µs/683.23 ns、32 rollout 25.43 µs。固定seed 0の16/64/256 simulationsは273/993/3873 nodes、5.55/20.55/87.40 µs。絶対値はgateにしない |
-| `uv lock --check` / `uv sync --locked --dev` | not run | binding変更後に実行 |
+| `uv lock --check` / `uv sync --locked --dev` | passed | lock済み28 packages、開発環境14 packagesを確認 |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python実装、stub、testの12 files、no findings |
 | `uv run maturin develop --locked` | passed | CPython 3.13へM2 native bindingをeditable install |
 | `uv run python -m pytest -p no:cacheprovider tests/python` | passed | core 9件とsearch 6件の計15 tests |
-| `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
-| CPython 3.13 isolated wheel smoke | passed | top-level MctsConfig/RolloutEvaluator/Mcts/SearchResult、uint32/float32配列、32 simulationsをprivate moduleなしで確認 |
+| `uv run maturin build --release --locked` / `uv run --isolated --python 3.14 maturin build --release --locked` | passed | CPython 3.13/3.14 release wheel生成 |
+| CPython 3.13/3.14 isolated wheel smoke | passed | top-level MctsConfig/RolloutEvaluator/Mcts/SearchResult/ProtocolError、uint32/float32配列、32 simulationsをprivate moduleなしで確認 |
+| wheel member inspection | passed | `__init__.py`、native extension、`_native.pyi`、`py.typed`、METADATA、license、SBOMを両wheelで確認 |
 | GitHub required checks | not run | PR作成後に確認する |
 
 ## 10. 先送り事項
