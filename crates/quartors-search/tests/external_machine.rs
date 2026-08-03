@@ -141,6 +141,16 @@ fn invalid_evaluation_does_not_advance_the_machine() {
             EvaluationError::NonFiniteValue { state_index: 0 }
         ))
     );
+    let out_of_range = Evaluation {
+        policy_logits: [0.0; 16],
+        value_for_actor: 1.01,
+    };
+    assert_eq!(
+        machine.submit_evaluations(request.request_id(), &[out_of_range]),
+        Err(SearchMachineError::InvalidEvaluation(
+            EvaluationError::ValueOutOfRange { state_index: 0 }
+        ))
+    );
     assert_eq!(
         machine.advance(),
         Err(SearchMachineError::RequestPending {

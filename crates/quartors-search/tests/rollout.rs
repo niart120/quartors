@@ -3,6 +3,24 @@ use quartors_search::{
     BatchEvaluator, Evaluation, EvaluationError, RolloutConfigError, RolloutEvaluator,
 };
 
+fn action(raw: u8) -> quartors_core::Action {
+    raw.try_into().expect("action ID in range")
+}
+
+fn forced_selection_loss_state() -> State {
+    let pieces: [u8; 16] = [0, 6, 10, 9, 12, 2, 3, 13, 11, 4, 5, 14, 8, 15, 7, 1];
+    pieces.iter().copied().enumerate().take(15).fold(
+        State::initial(Player::P0),
+        |state, (position, piece)| {
+            state
+                .apply(action(piece))
+                .expect("select")
+                .apply(action(u8::try_from(position).expect("position")))
+                .expect("place")
+        },
+    )
+}
+
 #[test]
 fn rollout_config_rejects_zero_work() {
     assert!(matches!(
@@ -59,6 +77,22 @@ fn rollout_seed_controls_the_playout_stream() {
     };
 
     assert_ne!(evaluate(1), evaluate(2));
+}
+
+#[test]
+fn rollout_value_is_from_the_leaf_actor_perspective() {
+    let selecting = forced_selection_loss_state();
+    let placing = selecting.apply(action(1)).expect("only remaining piece");
+    let mut evaluator = RolloutEvaluator::new(1, 32).expect("valid rollout config");
+    evaluator.reseed(42);
+    let mut outputs = [Evaluation::uniform(); 2];
+
+    evaluator
+        .evaluate_batch(&[selecting, placing], &mut outputs)
+        .expect("forced rollouts complete");
+
+    assert_eq!(outputs[0].value_for_actor, -1.0);
+    assert_eq!(outputs[1].value_for_actor, 1.0);
 }
 
 #[test]
