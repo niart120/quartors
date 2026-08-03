@@ -66,7 +66,7 @@
 | status | item | type | layer | notes |
 |---|---|---|---|---|
 | refactor-skipped | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | red は fixture 不在で6件失敗。green は独立 fixture、README example、wheel-only clean venv acceptance。既存 M6 verifierへ接続し、追加の構造変更なし |
-| todo | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | license、typed files、format v1 fixture を含む |
+| refactor-done | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | red は changelog/verifier 不在。green は release wheel、拡張 sdist、sdist-only release rebuild。相対出力先を絶対化し検証器を自己完結化 |
 | todo | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | Trusted Publisher と runbook を同期する |
 | todo | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | benchmark は非 blocking baseline |
 | todo | 全 local gate と release acceptance を通し、M7 work unit の検証記録が完結する | regression | integration | production publish は stop condition として区別する |
@@ -102,6 +102,13 @@
 | `uv run ruff check tests/release/test_consumer_contract.py consumer-smoke/tests/test_end_to_end.py tests/python/verify_wheel.py` | passed | item 1 lint |
 | `uv run maturin build --locked` | passed | CPython 3.13 Windows wheel |
 | `uv run python tests/python/verify_wheel.py` | passed | clean venv 34 package tests、4 M6 smoke、独立 M7 consumer acceptance |
+| `uv run python -m pytest tests/release/test_artifact_contract.py -q` | red / passed | red は artifact inputs 不在で1件失敗。green は version alignment と inputs の2 tests |
+| `uv run ruff format --check scripts/verify_release_artifacts.py tests/release/test_artifact_contract.py` | passed | item 2 formatting |
+| `uv run ruff check scripts/verify_release_artifacts.py tests/release/test_artifact_contract.py` | passed | item 2 lint |
+| `uv run ty check scripts/verify_release_artifacts.py tests/release/test_artifact_contract.py --no-progress` | passed | item 2 typing |
+| `uv run maturin build --release --locked` | passed | release profile CPython 3.13 Windows wheel、CycloneDX SBOMを含む |
+| `uv run maturin sdist --out target/wheels` | passed | changelog、API docs、format v1 fixtureを含む sdist |
+| `uv run python scripts/verify_release_artifacts.py ...` | passed | metadata/license/typed/native/SBOMを検査し、sdistだけから release wheelを再構築 |
 
 ## 10. 先送り事項
 

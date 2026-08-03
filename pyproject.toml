@@ -68,6 +68,11 @@ bindings = "pyo3"
 manifest-path = "bindings/quartors-python/Cargo.toml"
 module-name = "quartors._native"
 python-source = "python"
+include = [
+    { path = "CHANGELOG.md", format = "sdist" },
+    { path = "spec/initial/api.md", format = "sdist" },
+    { path = "tests/fixtures/dataset-v1/**/*", format = "sdist" },
+]
 
 [tool.ruff]
 line-length = 100
@@ -151,7 +156,7 @@ output-format = "concise"
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-config --strict-markers --basetemp=.pytest-tmp"
-testpaths = ["tests/python"]
+testpaths = ["tests/python", "tests/release"]
 xfail_strict = true
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = [
