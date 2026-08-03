@@ -14,6 +14,7 @@ name = "_native"
 crate-type = ["cdylib"]
 
 [dependencies]
+numpy.workspace = true
 pyo3.workspace = true
 quartors-arena.workspace = true
 quartors-core.workspace = true

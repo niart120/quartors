@@ -2,9 +2,18 @@
 
 `quartors` は、Quarto のゲーム処理、探索、自己対戦、評価対局、学習データ処理を Rust で実装し、PyO3 を介して Python から利用するためのライブラリです。
 
-現在は `0.1.0` に向けた開発初期段階です。公開 API の実装状況は [`spec/initial/roadmap.md`](spec/initial/roadmap.md) を参照してください。
+現在は `0.1.0` に向けた開発段階です。公開 API の実装状況は [`spec/initial/roadmap.md`](spec/initial/roadmap.md) を参照してください。
 
-M0 で提供する Python API は `quartors.__version__` だけです。ゲーム状態や探索の API は M1 以降で追加します。
+M1 ではゲーム状態、合法手、状態遷移、観測、盤面対称変換を Python の top-level API から利用できます。探索、自己対戦、評価対局、データセットは後続マイルストーンで実装します。
+
+```python
+import quartors
+
+state = quartors.State.initial()
+state = state.apply(5).apply(6)
+assert state.board[6] == 5
+assert state.observation().shape == quartors.OBSERVATION_SHAPE
+```
 
 ## 仕様
 
