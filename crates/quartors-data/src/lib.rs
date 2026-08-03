@@ -1,11 +1,13 @@
 //! Versioned training datasets for quartors.
 
-#[allow(dead_code)]
 mod format_v1;
+mod storage;
 
 use std::{error::Error, fmt};
 
 use quartors_core::{ACTION_SIZE, Outcome, State};
+
+pub use storage::{BatchIter, Dataset, DatasetError, DatasetWriter, SampleBatch};
 
 /// One training position and its search statistics.
 #[derive(Clone, Debug, PartialEq)]
