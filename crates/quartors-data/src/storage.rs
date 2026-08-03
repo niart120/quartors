@@ -272,6 +272,9 @@ impl Dataset {
     /// Open a completed dataset and validate its manifest and shard structure.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DatasetError> {
         let root = path.as_ref().to_path_buf();
+        if root.join(INCOMPLETE_NAME).exists() {
+            return Err(DatasetError::Incomplete(root));
+        }
         let manifest_path = root.join(MANIFEST_NAME);
         let bytes = match fs::read(&manifest_path) {
             Ok(bytes) => bytes,
