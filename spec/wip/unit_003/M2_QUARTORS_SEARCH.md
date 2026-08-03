@@ -79,7 +79,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | 設定、評価結果、masked softmax が有効値を受け入れ、不正設定・非有限値・範囲外値を具体的に拒否し、UniformEvaluator が合法手へ一様 prior と値0を返す | new / edge | unit | MCTS と外部 submit が共有する検証境界を先に固定する |
+| refactor-skipped | 設定、評価結果、masked softmax が有効値を受け入れ、不正設定・非有限値・範囲外値を具体的に拒否し、UniformEvaluator が合法手へ一様 prior と値0を返す | new / edge | unit | red は search API 未実装の compile failure。green は設定境界、評価値、有限 softmax、合法 mask、一様評価、batch/terminal error の6 tests。共有検証境界が小さく責務重複がないため追加 refactor なし |
 | todo | RolloutEvaluator が合法手だけで終局し、leaf actor 視点 `[-1,1]` の平均値を同じ seed で再現する | new | unit | hidden global RNG を使わない |
 | todo | 連続 node arena の PUCT が規定 simulation 数、非合法手0、terminal非評価、即時勝利、forced loss、1合法手、node上限を正しく処理する | new / edge | integration | selection、expansion、terminal evaluation、backupを公開結果から検証する |
 | todo | SELECT→PLACE は符号反転し PLACE→SELECT は維持する backup を人工木で固定し、root value を root actor 視点で返す | regression | unit | 一般的な深さごとの無条件反転を禁止する |
@@ -140,4 +140,3 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 - [x] TDD Test List を作成した
 - [x] 検証結果または未実行理由を記録した
 - [x] package / public API に触れる gate を記録した
-
