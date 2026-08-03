@@ -148,6 +148,16 @@ class SelfPlaySession:
             config.max_buffered_samples,
         )
 
+    def __repr__(self) -> str:
+        """Return the configured game count and current scheduler progress."""
+        progress = self.progress
+        return (
+            f"SelfPlaySession(games={self.config.games}, "
+            f"games_started={progress.games_started}, "
+            f"games_completed={progress.games_completed}, "
+            f"buffered_samples={progress.buffered_samples})"
+        )
+
     @property
     def is_finished(self) -> bool:
         """Whether every configured game reached a terminal state."""

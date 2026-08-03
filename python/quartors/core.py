@@ -133,11 +133,14 @@ class State:
         return state
 
     def action_mask(self) -> npt.NDArray[np.bool_]:
-        """Return an independent legal-action mask."""
+        """Return an independent C-contiguous mask with shape ``(16,)`` and dtype ``bool``."""
         return self.__value.action_mask()
 
     def observation(self) -> npt.NDArray[np.float32]:
-        """Return an independent observation array."""
+        """Return an independent C-contiguous observation.
+
+        The array has shape ``(10, 4, 4)`` and dtype ``float32``.
+        """
         return self.__value.observation()
 
     def transform(self, symmetry: BoardSymmetry) -> Self:
@@ -161,7 +164,7 @@ def transform_action(action: int, phase: Phase, symmetry: BoardSymmetry) -> int:
 def encode_states(
     states: Sequence[State],
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.bool_]]:
-    """Encode non-terminal states into one observation and action-mask batch."""
+    """Return ``(N, 10, 4, 4)`` float32 observations and ``(N, 16)`` bool masks."""
     return _native.encode_states([state._native_value for state in states])
 
 

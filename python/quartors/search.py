@@ -73,12 +73,12 @@ class SearchResult:
 
     @property
     def visit_counts(self) -> npt.NDArray[np.uint32]:
-        """Return root visit counts."""
+        """Return an owned array with shape ``(16,)`` and dtype ``uint32``."""
         return self.__value.visit_counts
 
     @property
     def policy(self) -> npt.NDArray[np.float32]:
-        """Return normalized root visits."""
+        """Return normalized root visits with shape ``(16,)`` and dtype ``float32``."""
         return self.__value.policy
 
     @property

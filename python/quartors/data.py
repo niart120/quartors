@@ -41,53 +41,57 @@ class SampleBatch:
         """Return the sample count."""
         return len(self.__value)
 
+    def __repr__(self) -> str:
+        """Return the number of immutable sample rows."""
+        return f"SampleBatch(samples={len(self)})"
+
     @property
     def observations(self) -> npt.NDArray[np.float32]:
-        """Return read-only observation rows."""
+        """Return read-only rows with shape ``(N, 10, 4, 4)`` and dtype ``float32``."""
         return self.__value.observations
 
     @property
     def action_masks(self) -> npt.NDArray[np.bool_]:
-        """Return read-only legal-action masks."""
+        """Return read-only masks with shape ``(N, 16)`` and dtype ``bool``."""
         return self.__value.action_masks
 
     @property
     def visit_counts(self) -> npt.NDArray[np.uint32]:
-        """Return read-only root visit counts."""
+        """Return read-only visits with shape ``(N, 16)`` and dtype ``uint32``."""
         return self.__value.visit_counts
 
     @property
     def value_targets(self) -> npt.NDArray[np.float32]:
-        """Return read-only actor-perspective values."""
+        """Return read-only actor values with shape ``(N,)`` and dtype ``float32``."""
         return self.__value.value_targets
 
     @property
     def actors(self) -> npt.NDArray[np.uint8]:
-        """Return read-only actor identifiers."""
+        """Return read-only actor IDs with shape ``(N,)`` and dtype ``uint8``."""
         return self.__value.actors
 
     @property
     def phases(self) -> npt.NDArray[np.uint8]:
-        """Return read-only phase identifiers."""
+        """Return read-only phase IDs with shape ``(N,)`` and dtype ``uint8``."""
         return self.__value.phases
 
     @property
     def plies(self) -> npt.NDArray[np.uint8]:
-        """Return read-only ply counts."""
+        """Return read-only ply counts with shape ``(N,)`` and dtype ``uint8``."""
         return self.__value.plies
 
     @property
     def game_ids(self) -> npt.NDArray[np.uint64]:
-        """Return read-only stable game identifiers."""
+        """Return read-only game IDs with shape ``(N,)`` and dtype ``uint64``."""
         return self.__value.game_ids
 
     @property
     def model_versions(self) -> npt.NDArray[np.uint64]:
-        """Return read-only source model versions."""
+        """Return read-only model versions with shape ``(N,)`` and dtype ``uint64``."""
         return self.__value.model_versions
 
     def policy_targets(self, temperature: float = 1.0) -> npt.NDArray[np.float32]:
-        """Normalize temperature-adjusted root visits row by row."""
+        """Return normalized policies with shape ``(N, 16)`` and dtype ``float32``."""
         if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
             raise temperature_error(temperature)
         temperature = float(temperature)
