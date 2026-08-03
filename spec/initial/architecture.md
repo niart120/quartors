@@ -69,12 +69,14 @@ quartors/
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── config.rs
-│   │       ├── evaluator.rs
-│   │       ├── external.rs
-│   │       ├── mcts.rs
-│   │       ├── node.rs
-│   │       ├── rollout.rs
-│   │       └── tree.rs
+│   │       ├── evaluation.rs
+│   │       ├── inference.rs
+│   │       ├── machine.rs
+│   │       ├── selection.rs
+│   │       └── mcts/
+│   │           ├── mod.rs
+│   │           ├── node.rs
+│   │           └── tree.rs
 │   │
 │   ├── quartors-data/
 │   │   ├── Cargo.toml
