@@ -84,7 +84,7 @@ PUCT に基づく単一所有者の MCTS、組み込み評価器、外部バッ�
 | refactor-done | 連続 node arena の PUCT が規定 simulation 数、非合法手0、terminal非評価、即時勝利、forced loss、1合法手、node上限を正しく処理する | new / edge | integration | red は Mcts/SearchError 未実装の compile failure。green は訪問数・mask、terminal root/leaf、即時勝利、forced loss、1合法手、node上限の7 tests。simulation経路を固定長配列へ変え、hot pathの経路確保と結果構築のpanic経路を除去して再確認 |
 | refactor-done | SELECT→PLACE は符号反転し PLACE→SELECT は維持する backup を人工木で固定し、root value を root actor 視点で返す | regression | unit | red は専用 perspective helper 未実装の compile failure。green は直接変換とactor相違/同一の人工木3 tests。selectionとbackupの符号変換を同じhelperへ集約し、MCTS回帰7 testsも再確認 |
 | refactor-skipped | SearchResult が方策を正規化し、temperature 0/正値とtie-breakを同じ seedで再現し、root noiseの有無も決定的に扱う | new / edge | unit | red は選択/root noise API 未実装の compile failure。green は方策/mask/最大訪問、正温度、温度error、noise設定error、noise再現性とfraction 0同値の5 tests。固定長分布helperに分離済みで追加refactorなし |
-| todo | SearchMachine が request ID付き未評価leafを発行し、検証済みsubmit後に再開して完走し、terminal leaf、未知・重複ID、件数・数値不正を正しく扱う | new / edge | integration | external evaluator loopをRustだけで完走する |
+| refactor-skipped | SearchMachine が request ID付き未評価leafを発行し、検証済みsubmit後に再開して完走し、terminal leaf、未知・重複ID、件数・数値不正を正しく扱う | new / edge | integration | red はstate machine API未実装のcompile failure。green はdummy loop/組み込み同値、pending、ID/件数/重複、未知ID、NaN/Inf、terminal root/leafの6 tests。blocking/cooperative経路が同じprivate tree操作を共有しており追加refactorなし |
 | todo | fixed seed の回帰対局で Rollout MCTS が Random より多く勝ち、MCTS・rollout・node arena・branching factor benchmarkを実行できる | regression / new | integration | 回帰対局は高速・決定的に保つ |
 | todo | Python top-level search API がRustと同じ設定・error・決定性を公開し、NumPy visit_counts/policyのshape・dtype・連続性・所有権とGIL解放をwheelでも満たす | new / package | package | Rust/Python/stub/specを同期する |
 
