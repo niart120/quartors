@@ -74,7 +74,7 @@
 | status | item | type | layer | notes |
 |---|---|---|---|---|
 | refactor-skipped | config と AgentSpec が境界を検証し、paired scheduler が A/B の role 件数と pair/role seed を決定的に割り当てる | new / edge | unit | red は Arena API 未定義の compile failure。green は設定境界、rollout 0件拒否、role 同数、pair/role seed の unit test。型と schedule の責務が分離されており追加 refactor なし |
-| todo | Random 対 Random の blocking Arena が指定数を完走し、勝敗合計、role 別合計、平均手数を整合させる | new | integration | built-in Rust 経路 |
+| refactor-skipped | Random 対 Random の blocking Arena が指定数を完走し、勝敗合計、role 別合計、平均手数を整合させる | new | integration | red は `run_arena` 未定義の compile failure。green は12 game、4 concurrency、同一seed再現、全体/role別合計、平均手数の integration test。runner/accumulatorが分離済みで追加 refactor なし |
 | todo | Rollout MCTS が Random より固定回帰対局で多く勝ち、外部 agent を blocking 経路が拒否する | new / regression | integration | noise 無効、temperature 0 |
 | todo | external A 対 built-in B の ArenaSession が dummy evaluation で完走し、terminal state を batch に含めない | new | integration | cooperative state machine |
 | todo | external A/B が slot 0/1 を手番どおりに付け、batch ID、行数、finite、value range、finish 違反を拒否する | edge / regression | integration | SelfPlaySession と同等の protocol |

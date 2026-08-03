@@ -597,6 +597,8 @@ version = "0.1.0"
 dependencies = [
  "quartors-core",
  "quartors-search",
+ "rand",
+ "rand_chacha",
 ]
 
 [[package]]

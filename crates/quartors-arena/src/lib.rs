@@ -1,9 +1,16 @@
 //! Paired evaluation matches between quartors agents.
 
-use std::{error::Error, fmt};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    mpsc,
+};
+use std::{error::Error, fmt, thread};
 
-use quartors_core::Player;
+use quartors_core::{Outcome, Player, State};
 use quartors_search::MctsConfig;
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 
 /// One of the agent implementations supported by Arena.
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +220,315 @@ impl fmt::Display for ConfigError {
 }
 
 impl Error for ConfigError {}
+
+/// Aggregate counters for one completed Arena run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArenaResult {
+    games: u64,
+    agent_a_wins: u64,
+    agent_b_wins: u64,
+    draws: u64,
+    agent_a_as_p0_wins: u64,
+    agent_a_as_p1_wins: u64,
+    agent_b_as_p0_wins: u64,
+    agent_b_as_p1_wins: u64,
+    average_plies: f64,
+}
+
+impl ArenaResult {
+    /// Return the number of completed games.
+    #[must_use]
+    pub const fn games(self) -> u64 {
+        self.games
+    }
+
+    /// Return games won by agent A.
+    #[must_use]
+    pub const fn agent_a_wins(self) -> u64 {
+        self.agent_a_wins
+    }
+
+    /// Return games won by agent B.
+    #[must_use]
+    pub const fn agent_b_wins(self) -> u64 {
+        self.agent_b_wins
+    }
+
+    /// Return drawn games.
+    #[must_use]
+    pub const fn draws(self) -> u64 {
+        self.draws
+    }
+
+    /// Return games agent A won while assigned player zero.
+    #[must_use]
+    pub const fn agent_a_as_p0_wins(self) -> u64 {
+        self.agent_a_as_p0_wins
+    }
+
+    /// Return games agent A won while assigned player one.
+    #[must_use]
+    pub const fn agent_a_as_p1_wins(self) -> u64 {
+        self.agent_a_as_p1_wins
+    }
+
+    /// Return games agent B won while assigned player zero.
+    #[must_use]
+    pub const fn agent_b_as_p0_wins(self) -> u64 {
+        self.agent_b_as_p0_wins
+    }
+
+    /// Return games agent B won while assigned player one.
+    #[must_use]
+    pub const fn agent_b_as_p1_wins(self) -> u64 {
+        self.agent_b_as_p1_wins
+    }
+
+    /// Return the arithmetic mean terminal ply.
+    #[must_use]
+    pub const fn average_plies(self) -> f64 {
+        self.average_plies
+    }
+}
+
+/// A blocking Arena run could not complete without violating a contract.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArenaError {
+    /// Cooperative external evaluation must use [`ArenaSession`].
+    ExternalAgentRequiresSession,
+    /// A non-terminal state unexpectedly reported no legal action.
+    NoLegalActions,
+    /// An agent returned an action rejected by the corresponding state.
+    InvalidAgentAction,
+    /// A scoped game worker panicked.
+    WorkerPanicked,
+    /// A result counter exceeded its representation.
+    CounterOverflow,
+}
+
+impl fmt::Display for ArenaError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ExternalAgentRequiresSession => {
+                formatter.write_str("external MCTS agents require ArenaSession")
+            }
+            Self::NoLegalActions => {
+                formatter.write_str("non-terminal Arena state has no legal actions")
+            }
+            Self::InvalidAgentAction => {
+                formatter.write_str("Arena agent selected an illegal action")
+            }
+            Self::WorkerPanicked => formatter.write_str("Arena game worker panicked"),
+            Self::CounterOverflow => formatter.write_str("Arena result counter overflowed"),
+        }
+    }
+}
+
+impl Error for ArenaError {}
+
+#[derive(Clone, Copy, Debug)]
+struct CompletedGame {
+    assignment: GameAssignment,
+    outcome: Outcome,
+    terminal_ply: u8,
+}
+
+#[derive(Default)]
+struct ResultAccumulator {
+    games: u64,
+    agent_a_wins: u64,
+    agent_b_wins: u64,
+    draws: u64,
+    agent_a_as_p0_wins: u64,
+    agent_a_as_p1_wins: u64,
+    agent_b_as_p0_wins: u64,
+    agent_b_as_p1_wins: u64,
+    total_plies: u128,
+}
+
+impl ResultAccumulator {
+    fn record(&mut self, game: CompletedGame) -> Result<(), ArenaError> {
+        self.games = self
+            .games
+            .checked_add(1)
+            .ok_or(ArenaError::CounterOverflow)?;
+        self.total_plies = self
+            .total_plies
+            .checked_add(u128::from(game.terminal_ply))
+            .ok_or(ArenaError::CounterOverflow)?;
+        let agent_a_won = match game.outcome {
+            Outcome::Draw => {
+                self.draws = self
+                    .draws
+                    .checked_add(1)
+                    .ok_or(ArenaError::CounterOverflow)?;
+                return Ok(());
+            }
+            Outcome::P0Win => game.assignment.agent_a_role() == Player::P0,
+            Outcome::P1Win => game.assignment.agent_a_role() == Player::P1,
+        };
+        if agent_a_won {
+            self.agent_a_wins = self
+                .agent_a_wins
+                .checked_add(1)
+                .ok_or(ArenaError::CounterOverflow)?;
+            let role_count = if game.assignment.agent_a_role() == Player::P0 {
+                &mut self.agent_a_as_p0_wins
+            } else {
+                &mut self.agent_a_as_p1_wins
+            };
+            *role_count = role_count
+                .checked_add(1)
+                .ok_or(ArenaError::CounterOverflow)?;
+        } else {
+            self.agent_b_wins = self
+                .agent_b_wins
+                .checked_add(1)
+                .ok_or(ArenaError::CounterOverflow)?;
+            let role_count = if game.assignment.agent_a_role() == Player::P0 {
+                &mut self.agent_b_as_p1_wins
+            } else {
+                &mut self.agent_b_as_p0_wins
+            };
+            *role_count = role_count
+                .checked_add(1)
+                .ok_or(ArenaError::CounterOverflow)?;
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<ArenaResult, ArenaError> {
+        if self.games == 0 {
+            return Err(ArenaError::CounterOverflow);
+        }
+        Ok(ArenaResult {
+            games: self.games,
+            agent_a_wins: self.agent_a_wins,
+            agent_b_wins: self.agent_b_wins,
+            draws: self.draws,
+            agent_a_as_p0_wins: self.agent_a_as_p0_wins,
+            agent_a_as_p1_wins: self.agent_a_as_p1_wins,
+            agent_b_as_p0_wins: self.agent_b_as_p0_wins,
+            agent_b_as_p1_wins: self.agent_b_as_p1_wins,
+            average_plies: self.total_plies as f64 / self.games as f64,
+        })
+    }
+}
+
+/// Run all configured games with built-in Rust agents.
+///
+/// Games are distributed across at most `concurrent_games` scoped workers. External agents are
+/// rejected before any game starts because their evaluations require cooperative session driving.
+///
+/// # Errors
+///
+/// Returns [`ArenaError`] when an external agent is supplied, an agent violates the legal-action
+/// contract, a worker fails, or result aggregation overflows.
+pub fn run_arena(
+    config: ArenaConfig,
+    agent_a: AgentSpec,
+    agent_b: AgentSpec,
+) -> Result<ArenaResult, ArenaError> {
+    if agent_a.model_slot().is_some() || agent_b.model_slot().is_some() {
+        return Err(ArenaError::ExternalAgentRequiresSession);
+    }
+    let next_game = Arc::new(AtomicU64::new(0));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let available_workers = thread::available_parallelism().map_or(1, usize::from);
+    let worker_count = config.concurrent_games().min(available_workers);
+    let (sender, receiver) = mpsc::sync_channel(worker_count);
+    let schedule = RoleSchedule::new(config);
+    let mut accumulator = ResultAccumulator::default();
+
+    thread::scope(|scope| {
+        let mut workers = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            let next_game = Arc::clone(&next_game);
+            let cancelled = Arc::clone(&cancelled);
+            let sender = sender.clone();
+            let agent_a = agent_a.clone();
+            let agent_b = agent_b.clone();
+            workers.push(scope.spawn(move || {
+                while !cancelled.load(Ordering::Relaxed) {
+                    let game_id = next_game.fetch_add(1, Ordering::Relaxed);
+                    let Some(assignment) = schedule.assignment(game_id) else {
+                        break;
+                    };
+                    let result = play_builtin_game(&agent_a, &agent_b, assignment);
+                    if result.is_err() {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                    if sender.send(result).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        drop(sender);
+
+        let mut receive_result = Ok(());
+        for result in receiver {
+            match result.and_then(|game| accumulator.record(game)) {
+                Ok(()) => {}
+                Err(error) => {
+                    cancelled.store(true, Ordering::Relaxed);
+                    receive_result = Err(error);
+                    break;
+                }
+            }
+        }
+        let mut panicked = false;
+        for worker in workers {
+            panicked |= worker.join().is_err();
+        }
+        if panicked {
+            return Err(ArenaError::WorkerPanicked);
+        }
+        receive_result
+    })?;
+    accumulator.finish()
+}
+
+fn play_builtin_game(
+    agent_a: &AgentSpec,
+    agent_b: &AgentSpec,
+    assignment: GameAssignment,
+) -> Result<CompletedGame, ArenaError> {
+    let mut state = State::initial(Player::P0);
+    let mut rng = ChaCha8Rng::seed_from_u64(assignment.seed());
+    loop {
+        let actor = state.actor().ok_or(ArenaError::InvalidAgentAction)?;
+        let agent = if actor == assignment.agent_a_role() {
+            agent_a
+        } else {
+            agent_b
+        };
+        let action = match agent {
+            AgentSpec::Random => {
+                let legal = state.legal_actions();
+                let index = rng.random_range(0..legal.len());
+                legal
+                    .into_iter()
+                    .nth(index)
+                    .ok_or(ArenaError::NoLegalActions)?
+            }
+            AgentSpec::RolloutMcts { .. } => return Err(ArenaError::InvalidAgentAction),
+            AgentSpec::ExternalMcts { .. } => {
+                return Err(ArenaError::ExternalAgentRequiresSession);
+            }
+        };
+        state = state
+            .apply(action)
+            .map_err(|_| ArenaError::InvalidAgentAction)?;
+        if let Some(outcome) = state.outcome() {
+            return Ok(CompletedGame {
+                assignment,
+                outcome,
+                terminal_ply: state.ply(),
+            });
+        }
+    }
+}
 
 /// Deterministic agent-role assignment for one scheduled game.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
