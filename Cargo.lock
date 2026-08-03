@@ -645,6 +645,7 @@ dependencies = [
 name = "quartors-selfplay"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "quartors-core",
  "quartors-data",
  "quartors-search",

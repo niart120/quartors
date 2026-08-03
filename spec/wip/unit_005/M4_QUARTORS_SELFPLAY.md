@@ -95,6 +95,7 @@
 | path | change | 内容 |
 |---|---|---|
 | `crates/quartors-selfplay/` | modify/new | config、trajectory、blocking runner、external session、test |
+| `crates/quartors-selfplay/benches/selfplay.rs` | new | blocking並行数とexternal batch sizeのCriterion baseline |
 | `crates/quartors-data/` | modify | writer へ batch append する公開境界の必要最小限の調整 |
 | `bindings/quartors-python/` | modify | selfplay、inference、writer binding、GIL 解放、例外変換 |
 | `python/quartors/` | modify | 公開 class/function と stub |
@@ -128,6 +129,9 @@
 | `uv run ruff check ...` / `uv run ty check --no-progress` | passed | Python公開型とstubを含む対象静的gate |
 | `uv run python -m pytest tests/python/test_selfplay.py` | passed | DatasetWriter/blocking/GILを加えた計6件 |
 | `cargo test -p quartors-selfplay --locked` | passed | FAILED状態回帰を加えた計11件 |
+| `cargo bench -p quartors-selfplay --bench selfplay --locked -- --quick` | passed | rustc 1.96.1、Windows 10.0.26200、AMD64 Family 26 Model 68。8 games/8 simulationsの中央値: blocking concurrency 1 = 544.93 µs、4 = 302.58 µs、external max batch 1 = 640.49 µs、32 = 491.18 µs。専用runnerではないため絶対gateにしない |
+| Python 256-row copy/encode micro measurements | passed | float64 logits/value のC-contiguous変換 8.57 µs、256 observations encode/owned NumPy生成 77.4 µs。`timeit` best of 5、絶対gateにしない |
+| isolated CPython 3.13 wheel selfplay smoke | passed | top-level `SelfPlaySession`、NumPy dummy model、`DatasetWriter`、deep validationをprivate moduleなしで確認 |
 
 ## 10. 先送り事項
 
