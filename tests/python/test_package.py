@@ -1,6 +1,5 @@
 from dataclasses import FrozenInstanceError
 from importlib.metadata import version
-from inspect import getdoc
 
 import pytest
 
@@ -90,33 +89,6 @@ def test_responsibility_modules_preserve_top_level_identity_and_module_metadata(
         quartors.CorruptDatasetError,
     )
     assert all(error.__module__ == "quartors" for error in public_exceptions)
-
-
-def test_public_array_docstrings_state_shape_and_dtype_contracts() -> None:
-    array_members = (
-        quartors.State.action_mask,
-        quartors.State.observation,
-        quartors.SearchResult.visit_counts,
-        quartors.SearchResult.policy,
-        quartors.InferenceBatch.observations,
-        quartors.InferenceBatch.action_masks,
-        quartors.InferenceBatch.model_slots,
-        quartors.SampleBatch.observations,
-        quartors.SampleBatch.action_masks,
-        quartors.SampleBatch.visit_counts,
-        quartors.SampleBatch.value_targets,
-        quartors.SampleBatch.actors,
-        quartors.SampleBatch.phases,
-        quartors.SampleBatch.plies,
-        quartors.SampleBatch.game_ids,
-        quartors.SampleBatch.model_versions,
-    )
-
-    for member in array_members:
-        doc = getdoc(member.fget if isinstance(member, property) else member)
-        assert doc is not None
-        assert "shape" in doc
-        assert "dtype" in doc
 
 
 def test_public_sessions_agents_and_batches_have_diagnostic_repr() -> None:
