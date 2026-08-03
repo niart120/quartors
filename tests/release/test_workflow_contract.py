@@ -46,6 +46,17 @@ def test_release_workflow_actions_are_pinned_to_commits() -> None:
     assert all(re.search(r"@[0-9a-f]{40}$", action) for action in action_refs)
 
 
+def test_github_release_has_explicit_repository_context() -> None:
+    """Allow gh to verify the tag even when the release job has no checkout."""
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    release_steps = workflow["jobs"]["github-release"]["steps"]
+    create_step = next(
+        step for step in release_steps if step["name"] == "Create release with verified artifacts"
+    )
+
+    assert create_step["env"]["GH_REPO"] == "${{ github.repository }}"
+
+
 def test_release_runbook_and_version_guard_exist() -> None:
     """Require a source of truth and executable tag/version guard."""
     runbook = ROOT / "spec" / "publishing.md"

@@ -265,10 +265,10 @@ jobs:
       - name: Create release with verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: >-
           gh release create "$GITHUB_REF_NAME"
           release/packages/* release/extras/* release/SHA256SUMS
           --verify-tag
           --title "$GITHUB_REF_NAME"
           --notes-file release/extras/CHANGELOG.md
-
