@@ -7,6 +7,10 @@ use quartors_core::{ACTION_SIZE, LegalActions, State};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
+mod mcts;
+
+pub use mcts::{Mcts, SearchError, SearchResult};
+
 /// A validated configuration for one MCTS search.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MctsConfig {

@@ -1,0 +1,340 @@
+use std::error::Error;
+use std::fmt;
+
+use quartors_core::{ACTION_SIZE, Action, MAX_PLIES, Player, State};
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+
+use crate::{BatchEvaluator, Evaluation, EvaluationError, MctsConfig, masked_softmax};
+
+/// A completed MCTS result in action-ID order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchResult {
+    visit_counts: [u32; ACTION_SIZE],
+    policy: [f32; ACTION_SIZE],
+    root_value: f32,
+    simulations: u32,
+}
+
+impl SearchResult {
+    /// Return root visit counts in action-ID order.
+    #[must_use]
+    pub const fn visit_counts(&self) -> &[u32; ACTION_SIZE] {
+        &self.visit_counts
+    }
+
+    /// Return visit counts normalized to sum to one.
+    #[must_use]
+    pub const fn policy(&self) -> &[f32; ACTION_SIZE] {
+        &self.policy
+    }
+
+    /// Return the mean root value from the root actor's perspective.
+    #[must_use]
+    pub const fn root_value(&self) -> f32 {
+        self.root_value
+    }
+
+    /// Return the number of completed simulations.
+    #[must_use]
+    pub const fn simulations(&self) -> u32 {
+        self.simulations
+    }
+}
+
+/// A search could not produce a complete result.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SearchError {
+    /// A terminal state has no action to search.
+    TerminalRoot,
+    /// The configured contiguous arena cannot hold the required expansion.
+    NodeLimitExceeded {
+        /// Configured arena limit.
+        max_nodes: usize,
+        /// Nodes needed to preserve a complete expansion.
+        required_nodes: usize,
+    },
+    /// The evaluator returned invalid data.
+    Evaluation(EvaluationError),
+    /// A state rejected an action from its own legal-action set.
+    TreeInvariant,
+}
+
+impl fmt::Display for SearchError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TerminalRoot => formatter.write_str("cannot search a terminal root state"),
+            Self::NodeLimitExceeded {
+                max_nodes,
+                required_nodes,
+            } => write!(
+                formatter,
+                "node limit {max_nodes} cannot hold the required {required_nodes} nodes"
+            ),
+            Self::Evaluation(error) => write!(formatter, "invalid evaluation: {error}"),
+            Self::TreeInvariant => {
+                formatter.write_str("search tree action disagreed with the game state")
+            }
+        }
+    }
+}
+
+impl Error for SearchError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Evaluation(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<EvaluationError> for SearchError {
+    fn from(error: EvaluationError) -> Self {
+        Self::Evaluation(error)
+    }
+}
+
+/// A single-owner PUCT search using a Rust batch evaluator.
+#[derive(Clone, Debug)]
+pub struct Mcts<E> {
+    config: MctsConfig,
+    evaluator: E,
+}
+
+impl<E> Mcts<E>
+where
+    E: BatchEvaluator,
+{
+    /// Construct a search object with validated configuration and a Rust evaluator.
+    #[must_use]
+    pub const fn new(config: MctsConfig, evaluator: E) -> Self {
+        Self { config, evaluator }
+    }
+
+    /// Search one non-terminal state using `seed` for all evaluator and tie-break randomness.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SearchError`] for a terminal root, invalid evaluation, state invariant failure,
+    /// or a node-arena capacity overrun.
+    pub fn search(&mut self, state: State, seed: u64) -> Result<SearchResult, SearchError> {
+        let root_actor = state.actor().ok_or(SearchError::TerminalRoot)?;
+        self.evaluator.reseed(seed);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let root_evaluation = evaluate_one(&mut self.evaluator, state)?;
+        let root = Node::new(state, root_actor, None, 1.0);
+        let capacity = self.config.max_nodes().unwrap_or_else(|| {
+            usize::try_from(self.config.simulations()).unwrap_or(usize::MAX) + 1
+        });
+        let mut arena = Vec::with_capacity(capacity.min(1024));
+        arena.push(root);
+        expand_node(&mut arena, 0, &root_evaluation, self.config.max_nodes())?;
+
+        for _ in 0..self.config.simulations() {
+            run_simulation(&mut arena, &mut self.evaluator, self.config, &mut rng)?;
+        }
+
+        Ok(build_result(&arena, self.config.simulations()))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Node {
+    state: State,
+    perspective: Player,
+    action_from_parent: Option<Action>,
+    prior: f32,
+    visit_count: u32,
+    value_sum: f32,
+    first_child: usize,
+    child_count: u8,
+    expanded: bool,
+}
+
+impl Node {
+    const fn new(
+        state: State,
+        perspective: Player,
+        action_from_parent: Option<Action>,
+        prior: f32,
+    ) -> Self {
+        Self {
+            state,
+            perspective,
+            action_from_parent,
+            prior,
+            visit_count: 0,
+            value_sum: 0.0,
+            first_child: 0,
+            child_count: 0,
+            expanded: false,
+        }
+    }
+
+    fn mean_value(&self) -> f32 {
+        if self.visit_count == 0 {
+            0.0
+        } else {
+            self.value_sum / self.visit_count as f32
+        }
+    }
+}
+
+fn evaluate_one<E: BatchEvaluator>(
+    evaluator: &mut E,
+    state: State,
+) -> Result<Evaluation, SearchError> {
+    let mut output = [Evaluation::uniform()];
+    evaluator.evaluate_batch(&[state], &mut output)?;
+    output[0].validate_for(&state, 0)?;
+    Ok(output[0])
+}
+
+fn expand_node(
+    arena: &mut Vec<Node>,
+    node_index: usize,
+    evaluation: &Evaluation,
+    max_nodes: Option<usize>,
+) -> Result<(), SearchError> {
+    let state = arena[node_index].state;
+    let parent_perspective = arena[node_index].perspective;
+    let legal_actions = state.legal_actions();
+    let probabilities = masked_softmax(&evaluation.policy_logits, legal_actions)?;
+    let required_nodes = arena.len() + legal_actions.len();
+    if let Some(max_nodes) = max_nodes {
+        if required_nodes > max_nodes {
+            return Err(SearchError::NodeLimitExceeded {
+                max_nodes,
+                required_nodes,
+            });
+        }
+    }
+
+    let first_child = arena.len();
+    for action in legal_actions {
+        let child_state = state
+            .apply(action)
+            .map_err(|_| SearchError::TreeInvariant)?;
+        let child_perspective = child_state.actor().unwrap_or(parent_perspective);
+        arena.push(Node::new(
+            child_state,
+            child_perspective,
+            Some(action),
+            probabilities[usize::from(action.id())],
+        ));
+    }
+    let node = &mut arena[node_index];
+    node.first_child = first_child;
+    node.child_count = u8::try_from(legal_actions.len()).map_err(|_| SearchError::TreeInvariant)?;
+    node.expanded = true;
+    Ok(())
+}
+
+fn run_simulation<E: BatchEvaluator>(
+    arena: &mut Vec<Node>,
+    evaluator: &mut E,
+    config: MctsConfig,
+    rng: &mut ChaCha8Rng,
+) -> Result<(), SearchError> {
+    let mut path = [0; MAX_PLIES as usize + 1];
+    let mut path_len = 1;
+    let mut node_index = 0;
+    let (leaf_value, leaf_perspective) = loop {
+        let child_index = select_child(arena, node_index, config.c_puct(), rng)?;
+        if path_len == path.len() {
+            return Err(SearchError::TreeInvariant);
+        }
+        path[path_len] = child_index;
+        path_len += 1;
+        let child = &arena[child_index];
+        if let Some(outcome) = child.state.outcome() {
+            break (outcome.value_for(child.perspective), child.perspective);
+        }
+        if !child.expanded {
+            let state = child.state;
+            let perspective = child.perspective;
+            let evaluation = evaluate_one(evaluator, state)?;
+            expand_node(arena, child_index, &evaluation, config.max_nodes())?;
+            break (evaluation.value_for_actor, perspective);
+        }
+        node_index = child_index;
+    };
+    backup(arena, &path[..path_len], leaf_value, leaf_perspective);
+    Ok(())
+}
+
+fn select_child(
+    arena: &[Node],
+    parent_index: usize,
+    c_puct: f32,
+    rng: &mut ChaCha8Rng,
+) -> Result<usize, SearchError> {
+    let parent = &arena[parent_index];
+    if parent.child_count == 0 {
+        return Err(SearchError::TreeInvariant);
+    }
+    let exploration_scale = (parent.visit_count as f32).sqrt();
+    let mut best_score = f32::NEG_INFINITY;
+    let mut best_children = [0_usize; ACTION_SIZE];
+    let mut best_count = 0;
+    let children = &arena[parent.first_child..parent.first_child + usize::from(parent.child_count)];
+    for (offset, child) in children.iter().enumerate() {
+        let child_index = parent.first_child + offset;
+        let child_mean = child.mean_value();
+        let value_for_parent = if child.perspective == parent.perspective {
+            child_mean
+        } else {
+            -child_mean
+        };
+        let score = value_for_parent
+            + c_puct * child.prior * exploration_scale / (1.0 + child.visit_count as f32);
+        match score.total_cmp(&best_score) {
+            std::cmp::Ordering::Greater => {
+                best_score = score;
+                best_children[0] = child_index;
+                best_count = 1;
+            }
+            std::cmp::Ordering::Equal => {
+                best_children[best_count] = child_index;
+                best_count += 1;
+            }
+            std::cmp::Ordering::Less => {}
+        }
+    }
+    let selected = rng.random_range(0..best_count);
+    Ok(best_children[selected])
+}
+
+fn backup(arena: &mut [Node], path: &[usize], leaf_value: f32, leaf_perspective: Player) {
+    let mut value = leaf_value;
+    let mut perspective = leaf_perspective;
+    for node_index in path.iter().rev().copied() {
+        let node = &mut arena[node_index];
+        if perspective != node.perspective {
+            value = -value;
+        }
+        node.visit_count += 1;
+        node.value_sum += value;
+        perspective = node.perspective;
+    }
+}
+
+fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
+    let root = &arena[0];
+    let mut visit_counts = [0; ACTION_SIZE];
+    for child in &arena[root.first_child..root.first_child + usize::from(root.child_count)] {
+        if let Some(action) = child.action_from_parent {
+            visit_counts[usize::from(action.id())] = child.visit_count;
+        }
+    }
+    let mut policy = [0.0; ACTION_SIZE];
+    for (probability, visits) in policy.iter_mut().zip(visit_counts) {
+        *probability = visits as f32 / simulations as f32;
+    }
+    SearchResult {
+        visit_counts,
+        policy,
+        root_value: root.mean_value(),
+        simulations,
+    }
+}
