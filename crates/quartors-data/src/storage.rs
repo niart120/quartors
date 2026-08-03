@@ -124,6 +124,12 @@ impl SampleBatch {
         Self { samples }
     }
 
+    /// Construct a batch from already validated immutable samples.
+    #[must_use]
+    pub fn from_samples(samples: Vec<TrainingSample>) -> Self {
+        Self::new(samples)
+    }
+
     /// Return the number of samples.
     #[must_use]
     pub fn len(&self) -> usize {

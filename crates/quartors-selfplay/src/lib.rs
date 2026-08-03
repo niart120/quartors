@@ -5,12 +5,14 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc,
 };
-use std::{error::Error, fmt, path::Path, thread};
+use std::{collections::VecDeque, error::Error, fmt, path::Path, thread};
 
 use quartors_core::{MAX_PLIES, Outcome, Player, State};
-use quartors_data::{DatasetError, DatasetWriter, SampleError, TrainingSample};
+use quartors_data::{DatasetError, DatasetWriter, SampleBatch, SampleError, TrainingSample};
 use quartors_search::{
-    ActionSelectionError, BatchEvaluator, Mcts, MctsConfig, RootNoise, RootNoiseError, SearchError,
+    ActionSelectionError, BatchEvaluator, Evaluation, EvaluationError, LeafRequest, Mcts,
+    MctsConfig, RootNoise, RootNoiseError, SearchAdvance, SearchError, SearchMachine,
+    SearchMachineError,
 };
 
 const DEFAULT_MAX_BUFFERED_SAMPLES: usize = 65_536;
@@ -636,7 +638,7 @@ fn build_output(games: Vec<GameResult>) -> Result<SelfPlayOutput, SelfPlayError>
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct SummaryAccumulator {
     games_completed: u64,
     samples_generated: usize,
@@ -680,6 +682,503 @@ impl SummaryAccumulator {
             draws: self.draws,
             average_plies: self.total_plies as f32 / self.games_completed as f32,
         })
+    }
+}
+
+/// One externally evaluated batch of non-terminal search leaves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InferenceBatch {
+    id: u64,
+    states: Vec<State>,
+    model_slots: Vec<u8>,
+}
+
+impl InferenceBatch {
+    /// Return the session-local batch identifier.
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Return the number of inference rows.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.states.len()
+    }
+
+    /// Return whether this batch contains no rows.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
+    }
+
+    /// Borrow non-terminal states in submission order.
+    #[must_use]
+    pub fn states(&self) -> &[State] {
+        &self.states
+    }
+
+    /// Borrow model slots in submission order. Self-play always uses slot zero.
+    #[must_use]
+    pub fn model_slots(&self) -> &[u8] {
+        &self.model_slots
+    }
+}
+
+/// Observable cooperative-session counters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SelfPlayProgress {
+    games_started: u64,
+    games_completed: u64,
+    active_games: usize,
+    buffered_samples: usize,
+    waiting_for_inference: usize,
+    has_outstanding_batch: bool,
+}
+
+impl SelfPlayProgress {
+    /// Return the number of allocated stable game IDs.
+    #[must_use]
+    pub const fn games_started(self) -> u64 {
+        self.games_started
+    }
+
+    /// Return the number of terminal games.
+    #[must_use]
+    pub const fn games_completed(self) -> u64 {
+        self.games_completed
+    }
+
+    /// Return the number of games currently holding state.
+    #[must_use]
+    pub const fn active_games(self) -> usize {
+        self.active_games
+    }
+
+    /// Return finalized samples awaiting drain.
+    #[must_use]
+    pub const fn buffered_samples(self) -> usize {
+        self.buffered_samples
+    }
+
+    /// Return active searches waiting for an external evaluation.
+    #[must_use]
+    pub const fn waiting_for_inference(self) -> usize {
+        self.waiting_for_inference
+    }
+
+    /// Return whether a returned batch must be submitted.
+    #[must_use]
+    pub const fn has_outstanding_batch(self) -> bool {
+        self.has_outstanding_batch
+    }
+}
+
+/// Invalid operation or evaluation at the cooperative self-play boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionError {
+    /// At least one row must be allowed in a requested batch.
+    ZeroMaxBatchSize,
+    /// A previously returned batch must be submitted first.
+    BatchOutstanding {
+        /// Outstanding session batch ID.
+        batch_id: u64,
+    },
+    /// Submitted batch ID did not match the outstanding batch.
+    BatchIdMismatch {
+        /// Outstanding batch ID.
+        expected: u64,
+        /// Submitted batch ID.
+        received: u64,
+    },
+    /// One evaluation is required for every batch row.
+    EvaluationCountMismatch {
+        /// Required row count.
+        expected: usize,
+        /// Submitted evaluation count.
+        received: usize,
+    },
+    /// An evaluation was not finite or its value was outside `[-1, 1]`.
+    InvalidEvaluation(EvaluationError),
+    /// A cooperative search failed.
+    Search(SearchMachineError),
+    /// Root-noise settings could not be constructed.
+    RootNoise(RootNoiseError),
+    /// Temperature action selection failed.
+    ActionSelection(ActionSelectionError),
+    /// A generated sample violated the data contract.
+    Sample(SampleError),
+    /// Search returned an action rejected by its root state.
+    InvalidSearchAction,
+    /// Summary was requested before all configured games reached terminal states.
+    NotFinished,
+    /// A session-local identifier or counter overflowed.
+    CounterOverflow,
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroMaxBatchSize => formatter.write_str("max_batch_size must be at least 1"),
+            Self::BatchOutstanding { batch_id } => {
+                write!(formatter, "batch {batch_id} is still awaiting inference")
+            }
+            Self::BatchIdMismatch { expected, received } => write!(
+                formatter,
+                "batch ID mismatch: expected {expected}, received {received}"
+            ),
+            Self::EvaluationCountMismatch { expected, received } => write!(
+                formatter,
+                "evaluation count mismatch: expected {expected}, received {received}"
+            ),
+            Self::InvalidEvaluation(error) => write!(formatter, "invalid inference: {error}"),
+            Self::Search(error) => write!(formatter, "cooperative search failed: {error}"),
+            Self::RootNoise(error) => write!(formatter, "invalid root noise: {error}"),
+            Self::ActionSelection(error) => {
+                write!(formatter, "self-play action selection failed: {error}")
+            }
+            Self::Sample(error) => write!(formatter, "generated sample is invalid: {error}"),
+            Self::InvalidSearchAction => {
+                formatter.write_str("search selected an action rejected by the game state")
+            }
+            Self::NotFinished => formatter.write_str("self-play session is not finished"),
+            Self::CounterOverflow => formatter.write_str("self-play session counter overflowed"),
+        }
+    }
+}
+
+impl Error for SessionError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidEvaluation(error) => Some(error),
+            Self::Search(error) => Some(error),
+            Self::RootNoise(error) => Some(error),
+            Self::ActionSelection(error) => Some(error),
+            Self::Sample(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+struct ActiveGame {
+    game_id: u64,
+    seed: u64,
+    state: State,
+    pending: Vec<PendingSample>,
+    search: Option<SearchMachine>,
+    waiting: Option<LeafRequest>,
+}
+
+impl ActiveGame {
+    fn new(config: SelfPlayConfig, game_id: u64) -> Self {
+        Self {
+            game_id,
+            seed: game_seed(config.seed(), game_id),
+            state: State::initial(Player::P0),
+            pending: Vec::with_capacity(usize::from(MAX_PLIES)),
+            search: None,
+            waiting: None,
+        }
+    }
+
+    fn advance(&mut self, config: SelfPlayConfig) -> Result<Option<GameResult>, SessionError> {
+        if self.waiting.is_some() {
+            return Ok(None);
+        }
+        loop {
+            if self.search.is_none() {
+                let noise = RootNoise::new(config.dirichlet_alpha(), config.root_noise_fraction())
+                    .map_err(SessionError::RootNoise)?;
+                self.search = Some(
+                    SearchMachine::new_with_root_noise(
+                        self.state,
+                        config.mcts(),
+                        stream_seed(self.seed, self.state.ply(), 0),
+                        noise,
+                    )
+                    .map_err(SessionError::Search)?,
+                );
+            }
+            match self
+                .search
+                .as_mut()
+                .ok_or(SessionError::InvalidSearchAction)?
+                .advance()
+                .map_err(SessionError::Search)?
+            {
+                SearchAdvance::EvaluationRequired(request) => {
+                    self.waiting = Some(request);
+                    return Ok(None);
+                }
+                SearchAdvance::Complete(result) => {
+                    let ply = self.state.ply();
+                    self.pending.push(PendingSample {
+                        state: self.state,
+                        visit_counts: *result.visit_counts(),
+                    });
+                    let action = result
+                        .select_action(
+                            config.temperature_for_ply(ply),
+                            stream_seed(self.seed, ply, 1),
+                        )
+                        .map_err(SessionError::ActionSelection)?;
+                    self.state = self
+                        .state
+                        .apply(action)
+                        .map_err(|_| SessionError::InvalidSearchAction)?;
+                    self.search = None;
+                    if let Some(outcome) = self.state.outcome() {
+                        let samples = std::mem::take(&mut self.pending)
+                            .into_iter()
+                            .map(|sample| {
+                                TrainingSample::new(
+                                    sample.state,
+                                    sample.visit_counts,
+                                    self.game_id,
+                                    config.model_version(),
+                                    outcome,
+                                )
+                                .map_err(SessionError::Sample)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        return Ok(Some(GameResult {
+                            game_id: self.game_id,
+                            outcome,
+                            terminal_ply: self.state.ply(),
+                            samples,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct OutstandingBatch {
+    id: u64,
+    rows: Vec<(u64, u64)>,
+}
+
+/// Single-owner cooperative self-play state machine for external batched inference.
+pub struct SelfPlaySession {
+    config: SelfPlayConfig,
+    games_started: u64,
+    active: Vec<ActiveGame>,
+    buffered: VecDeque<TrainingSample>,
+    summary: SummaryAccumulator,
+    next_batch_id: u64,
+    outstanding: Option<OutstandingBatch>,
+}
+
+impl SelfPlaySession {
+    /// Create a session without starting games or invoking external code.
+    #[must_use]
+    pub fn new(config: SelfPlayConfig) -> Self {
+        Self {
+            config,
+            games_started: 0,
+            active: Vec::with_capacity(config.concurrent_games()),
+            buffered: VecDeque::new(),
+            summary: SummaryAccumulator::default(),
+            next_batch_id: 1,
+            outstanding: None,
+        }
+    }
+
+    /// Return whether all configured games reached terminal states.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.summary.games_completed == self.config.games()
+            && self.active.is_empty()
+            && self.outstanding.is_none()
+    }
+
+    /// Return current scheduler, inference, and buffer counters.
+    #[must_use]
+    pub fn progress(&self) -> SelfPlayProgress {
+        SelfPlayProgress {
+            games_started: self.games_started,
+            games_completed: self.summary.games_completed,
+            active_games: self.active.len(),
+            buffered_samples: self.buffered.len(),
+            waiting_for_inference: self
+                .active
+                .iter()
+                .filter(|game| game.waiting.is_some())
+                .count(),
+            has_outstanding_batch: self.outstanding.is_some(),
+        }
+    }
+
+    /// Advance games and return at most `max_batch_size` non-terminal search leaves.
+    pub fn next_inference_batch(
+        &mut self,
+        max_batch_size: usize,
+    ) -> Result<Option<InferenceBatch>, SessionError> {
+        if max_batch_size == 0 {
+            return Err(SessionError::ZeroMaxBatchSize);
+        }
+        if let Some(batch) = &self.outstanding {
+            return Err(SessionError::BatchOutstanding { batch_id: batch.id });
+        }
+
+        loop {
+            self.start_games()?;
+            let mut completed_any = false;
+            let mut index = 0;
+            while index < self.active.len() {
+                if let Some(game) = self.active[index].advance(self.config)? {
+                    self.summary
+                        .record(&game)
+                        .map_err(|_| SessionError::CounterOverflow)?;
+                    self.buffered.extend(game.samples);
+                    self.active.remove(index);
+                    completed_any = true;
+                } else {
+                    index += 1;
+                }
+            }
+            if completed_any {
+                continue;
+            }
+            break;
+        }
+
+        let rows = self
+            .active
+            .iter()
+            .filter_map(|game| {
+                game.waiting
+                    .map(|request| (game.game_id, request.request_id(), request.state()))
+            })
+            .take(max_batch_size)
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let id = self.next_batch_id;
+        self.next_batch_id = self
+            .next_batch_id
+            .checked_add(1)
+            .ok_or(SessionError::CounterOverflow)?;
+        let states = rows.iter().map(|row| row.2).collect::<Vec<_>>();
+        self.outstanding = Some(OutstandingBatch {
+            id,
+            rows: rows.iter().map(|row| (row.0, row.1)).collect(),
+        });
+        Ok(Some(InferenceBatch {
+            id,
+            model_slots: vec![0; states.len()],
+            states,
+        }))
+    }
+
+    /// Submit one validated evaluation for every outstanding batch row.
+    pub fn submit_inference(
+        &mut self,
+        batch_id: u64,
+        evaluations: &[Evaluation],
+    ) -> Result<(), SessionError> {
+        let outstanding = self
+            .outstanding
+            .as_ref()
+            .ok_or(SessionError::BatchIdMismatch {
+                expected: self.next_batch_id.saturating_sub(1),
+                received: batch_id,
+            })?;
+        if outstanding.id != batch_id {
+            return Err(SessionError::BatchIdMismatch {
+                expected: outstanding.id,
+                received: batch_id,
+            });
+        }
+        if evaluations.len() != outstanding.rows.len() {
+            return Err(SessionError::EvaluationCountMismatch {
+                expected: outstanding.rows.len(),
+                received: evaluations.len(),
+            });
+        }
+        for (index, ((game_id, _), evaluation)) in
+            outstanding.rows.iter().zip(evaluations).enumerate()
+        {
+            let game = self
+                .active
+                .iter()
+                .find(|game| game.game_id == *game_id)
+                .ok_or(SessionError::InvalidSearchAction)?;
+            let state = game
+                .waiting
+                .ok_or(SessionError::InvalidSearchAction)?
+                .state();
+            evaluation
+                .validate_for(&state, index)
+                .map_err(SessionError::InvalidEvaluation)?;
+        }
+        let rows = outstanding.rows.clone();
+        for ((game_id, request_id), evaluation) in rows.into_iter().zip(evaluations) {
+            let game = self
+                .active
+                .iter_mut()
+                .find(|game| game.game_id == game_id)
+                .ok_or(SessionError::InvalidSearchAction)?;
+            game.search
+                .as_mut()
+                .ok_or(SessionError::InvalidSearchAction)?
+                .submit_evaluations(request_id, std::slice::from_ref(evaluation))
+                .map_err(SessionError::Search)?;
+            game.waiting = None;
+        }
+        self.outstanding = None;
+        Ok(())
+    }
+
+    /// Remove up to `max_samples` finalized samples from the bounded buffer.
+    #[must_use]
+    pub fn drain_samples(&mut self, max_samples: Option<usize>) -> Option<SampleBatch> {
+        let count = max_samples
+            .unwrap_or(self.buffered.len())
+            .min(self.buffered.len());
+        if count == 0 {
+            return None;
+        }
+        Some(SampleBatch::from_samples(
+            self.buffered.drain(..count).collect(),
+        ))
+    }
+
+    /// Return the final summary after every configured game completes.
+    pub fn finish(&self) -> Result<SelfPlaySummary, SessionError> {
+        if !self.is_finished() {
+            return Err(SessionError::NotFinished);
+        }
+        self.summary
+            .finish()
+            .map_err(|_| SessionError::CounterOverflow)
+    }
+
+    fn start_games(&mut self) -> Result<(), SessionError> {
+        while self.games_started < self.config.games()
+            && self.active.len() < self.config.concurrent_games()
+        {
+            let reserved = self
+                .active
+                .len()
+                .checked_add(1)
+                .and_then(|games| games.checked_mul(usize::from(MAX_PLIES)))
+                .and_then(|samples| samples.checked_add(self.buffered.len()))
+                .ok_or(SessionError::CounterOverflow)?;
+            if reserved > self.config.max_buffered_samples() {
+                break;
+            }
+            let game_id = self.games_started;
+            self.games_started = self
+                .games_started
+                .checked_add(1)
+                .ok_or(SessionError::CounterOverflow)?;
+            self.active.push(ActiveGame::new(self.config, game_id));
+        }
+        Ok(())
     }
 }
 
