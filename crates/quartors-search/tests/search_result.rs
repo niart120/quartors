@@ -52,6 +52,48 @@ fn positive_temperature_sampling_is_seeded_and_never_selects_zero_visits() {
 }
 
 #[test]
+fn smallest_positive_temperature_selects_a_visited_action() {
+    let mut mcts = Mcts::new(
+        MctsConfig::new(1, 1.5, None).expect("valid config"),
+        UniformEvaluator,
+    );
+    let result = mcts
+        .search(State::initial(Player::P0), 17)
+        .expect("search succeeds");
+
+    let selected = result
+        .select_action(f32::from_bits(1), 23)
+        .expect("minimum positive temperature selection");
+
+    assert!(result.visit_counts()[usize::from(selected.id())] > 0);
+}
+
+#[test]
+fn smallest_positive_temperature_selects_only_visited_actions() {
+    let mut mcts = Mcts::new(
+        MctsConfig::new(32, 1.5, None).expect("valid config"),
+        UniformEvaluator,
+    );
+    let result = mcts
+        .search(State::initial(Player::P0), 29)
+        .expect("search succeeds");
+    assert!(
+        result
+            .visit_counts()
+            .iter()
+            .filter(|count| **count > 0)
+            .count()
+            > 1
+    );
+
+    let selected = result
+        .select_action(f32::from_bits(1), 31)
+        .expect("minimum positive temperature selection");
+
+    assert!(result.visit_counts()[usize::from(selected.id())] > 0);
+}
+
+#[test]
 fn invalid_temperature_is_rejected() {
     let mut mcts = Mcts::new(
         MctsConfig::new(1, 1.5, None).expect("valid config"),
@@ -67,6 +109,14 @@ fn invalid_temperature_is_rejected() {
     );
     assert_eq!(
         result.select_action(f32::NAN, 0),
+        Err(ActionSelectionError::InvalidTemperature)
+    );
+    assert_eq!(
+        result.select_action(f32::INFINITY, 0),
+        Err(ActionSelectionError::InvalidTemperature)
+    );
+    assert_eq!(
+        result.select_action(f32::NEG_INFINITY, 0),
         Err(ActionSelectionError::InvalidTemperature)
     );
 }

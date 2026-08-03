@@ -68,6 +68,14 @@ impl From<EvaluationError> for SearchError {
     }
 }
 
+fn default_node_capacity(simulations: u32) -> usize {
+    capacity_with_root(usize::try_from(simulations).ok())
+}
+
+fn capacity_with_root(simulation_capacity: Option<usize>) -> usize {
+    simulation_capacity.unwrap_or(usize::MAX).saturating_add(1)
+}
+
 /// A single-owner PUCT search using a Rust batch evaluator.
 #[derive(Clone, Debug)]
 pub struct Mcts<E> {
@@ -120,9 +128,10 @@ where
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let root_evaluation = evaluate_one(&mut self.evaluator, state)?;
         let root = Node::new(state, root_actor, None, 1.0);
-        let capacity = self.config.max_nodes().unwrap_or_else(|| {
-            usize::try_from(self.config.simulations()).unwrap_or(usize::MAX) + 1
-        });
+        let capacity = self
+            .config
+            .max_nodes()
+            .unwrap_or_else(|| default_node_capacity(self.config.simulations()));
         let mut arena = Vec::with_capacity(capacity.min(1024));
         arena.push(root);
         let mut root_priors = masked_softmax(
@@ -144,5 +153,26 @@ where
         }
 
         Ok(build_result(&arena, self.config.simulations()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{capacity_with_root, default_node_capacity};
+
+    #[test]
+    fn capacity_with_root_saturates_at_usize_max() {
+        assert_eq!(capacity_with_root(Some(41)), 42);
+        assert_eq!(capacity_with_root(Some(usize::MAX)), usize::MAX);
+        assert_eq!(capacity_with_root(None), usize::MAX);
+    }
+
+    #[test]
+    fn default_node_capacity_handles_maximum_simulations() {
+        let expected = usize::try_from(u32::MAX)
+            .ok()
+            .map_or(usize::MAX, |capacity| capacity.saturating_add(1));
+
+        assert_eq!(default_node_capacity(u32::MAX), expected);
     }
 }

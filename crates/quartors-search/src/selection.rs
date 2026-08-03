@@ -83,22 +83,20 @@ impl SearchResult {
             return action_from_index(choices[rng.random_range(0..choice_count)]);
         }
 
-        let inverse_temperature = 1.0 / temperature;
+        let inverse_temperature = 1.0_f64 / f64::from(temperature);
         let maximum_log_weight = self
             .visit_counts
             .iter()
             .copied()
             .filter(|visits| *visits > 0)
-            .map(|visits| (visits as f64).ln() * f64::from(inverse_temperature))
+            .map(|visits| (visits as f64).ln() * inverse_temperature)
             .reduce(f64::max)
             .ok_or(ActionSelectionError::NoVisitedActions)?;
         let mut weights = [0.0_f64; ACTION_SIZE];
         let mut total = 0.0;
         for (weight, visits) in weights.iter_mut().zip(self.visit_counts) {
             if visits > 0 {
-                *weight = ((visits as f64).ln() * f64::from(inverse_temperature)
-                    - maximum_log_weight)
-                    .exp();
+                *weight = ((visits as f64).ln() * inverse_temperature - maximum_log_weight).exp();
                 total += *weight;
             }
         }
