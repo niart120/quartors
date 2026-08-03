@@ -156,7 +156,23 @@ def set_public_module(*objects: object) -> None:
         value.__module__ = "quartors"  # type: ignore[attr-defined]
 
 
-set_public_module(Player, Phase, Outcome, BoardSymmetry, BuildInfo, build_info)
+set_public_module(
+    Player,
+    Phase,
+    Outcome,
+    BoardSymmetry,
+    BuildInfo,
+    QuartorsError,
+    IllegalActionError,
+    TerminalStateError,
+    InvalidConfigurationError,
+    ProtocolError,
+    InvalidInferenceError,
+    DatasetError,
+    VersionMismatchError,
+    CorruptDatasetError,
+    build_info,
+)
 
 __all__ = [
     "ACTION_ENCODING_VERSION",

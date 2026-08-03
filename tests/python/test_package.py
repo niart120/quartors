@@ -78,6 +78,19 @@ def test_responsibility_modules_preserve_top_level_identity_and_module_metadata(
             assert exported is getattr(quartors, name)
             assert exported.__module__ == "quartors"
 
+    public_exceptions = (
+        quartors.QuartorsError,
+        quartors.IllegalActionError,
+        quartors.TerminalStateError,
+        quartors.InvalidConfigurationError,
+        quartors.ProtocolError,
+        quartors.InvalidInferenceError,
+        quartors.DatasetError,
+        quartors.VersionMismatchError,
+        quartors.CorruptDatasetError,
+    )
+    assert all(error.__module__ == "quartors" for error in public_exceptions)
+
 
 def test_public_array_docstrings_state_shape_and_dtype_contracts() -> None:
     array_members = (

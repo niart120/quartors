@@ -68,7 +68,7 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | refactor-skipped | 公開 consumer fixture が optional、NumPy 配列、`PathLike[str]` を含め `ty` を通る | new | package | red は frozen property への代入を含む runtime test が静的検査で失敗。green は private import なしの `tests/typing/m6_public_api.py` と全 source/test の `ty` 成功。追加の構造変更なし |
 | refactor-done | 公開オブジェクトの docstring と `repr()` が shape/dtype、主要設定、進捗を診断可能に示す | new / regression | integration | red は配列 docstring の shape/dtype 不足と session の既定 object repr。green は全16 accessor と主要 session/agent/batch を確認。repr は既存 config/progress/native batch から生成し、表示用状態の重複を避けた |
 | refactor-done | `Mcts`、`SelfPlaySession`、`ArenaSession` が同時駆動を `ProtocolError` で拒否し、Rust panic が FFI 外へ unwind しない | regression / edge | PyO3 integration | red は SelfPlay の drain/finish だけが共通lockを通らない失敗。green は全駆動メソッドの競合拒否と PyO3 `PanicException` containment。SelfPlay のlock取得・解放を他メソッドと同じ形へ統一 |
-| todo | wheel に `py.typed` / `_native.pyi` が含まれ、wheel のみを install した clean environment で公開 API test と private-free consumer smoke が通る | new / regression | package | repository の Python source を import path に置かない |
+| refactor-done | wheel に `py.typed` / `_native.pyi` が含まれ、wheel のみを install した clean environment で公開 API test と private-free consumer smoke が通る | new / regression | package | red は既存wheelで新M6 surface 4 testsが失敗し、再build後は公開例外のprivate module名をconsumerが検出。green は型2ファイル/native extension、clean venv 34 tests、public/selfplay/data/Arena smoke。CI も同じ検証器を再利用 |
 
 ## 7. 設計メモ
 
@@ -114,8 +114,8 @@ M1 から M5 で増分実装した PyO3 binding と Python package を、`quarto
 | `uv run python -m pytest tests/python/test_search.py tests/python/test_selfplay.py tests/python/test_arena.py -q` | passed | 17 tests、MCTS/self-play/Arena の競合と回帰 |
 | `cargo test -p quartors-python --locked` | passed | 1 test、PyO3 FFI panic containment |
 | `uv run python -m pytest tests/python` | not run | final public Python API gate |
-| `uv run maturin build --locked` | not run | wheel build gate |
-| clean wheel consumer smoke | not run | wheel のみを install して実行 |
+| `uv run maturin build --locked` | passed | CPython 3.13 Windows wheel を再構築 |
+| `uv run python tests/python/verify_wheel.py` | passed | wheel内容、clean venv install、34 tests、4 public-only consumer smokes |
 
 ## 10. 先送り事項
 

@@ -197,3 +197,6 @@ jobs:
 
       - name: Build wheel
         run: uv run --no-sync maturin build --locked
+
+      - name: Test the installed wheel
+        run: uv run --no-sync python tests/python/verify_wheel.py
