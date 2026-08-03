@@ -65,7 +65,7 @@
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | README example も同じ公開契約で実行する |
+| refactor-skipped | 独立 consumer project が wheel だけから M7 acceptance scenario を完走する | new | package | red は fixture 不在で6件失敗。green は独立 fixture、README example、wheel-only clean venv acceptance。既存 M6 verifierへ接続し、追加の構造変更なし |
 | todo | wheel、sdist、sdist 再 build と package metadata/content 契約を検証できる | new / edge | package | license、typed files、format v1 fixture を含む |
 | todo | release workflow が全 OS/Python wheel と release bundle を生成し、版不一致と未承認公開を防ぐ | new | integration / docs | Trusted Publisher と runbook を同期する |
 | todo | safety、fuzz、dependency license、benchmark baseline の M7 証拠を再現できる | new | integration / docs | benchmark は非 blocking baseline |
@@ -96,6 +96,12 @@
 | target tests per TDD item | not run | red/green を項目ごとに記録する |
 | Rust/Python/package/release gates | not run | final self-review で集約する |
 | production tag / PyPI publish | not run | current-turn explicit approval がないため stop condition |
+| `uv run python -m pytest tests/release/test_consumer_contract.py -q` | red | consumer fixture 不在により契約どおり6件失敗、README example 1件は成功 |
+| `uv run python -m pytest tests/release/test_consumer_contract.py consumer-smoke/tests -q` | passed | 8 tests、公開 API acceptance を含む |
+| `uv run ruff format --check tests/release/test_consumer_contract.py consumer-smoke/tests/test_end_to_end.py tests/python/verify_wheel.py` | passed | item 1 formatting |
+| `uv run ruff check tests/release/test_consumer_contract.py consumer-smoke/tests/test_end_to_end.py tests/python/verify_wheel.py` | passed | item 1 lint |
+| `uv run maturin build --locked` | passed | CPython 3.13 Windows wheel |
+| `uv run python tests/python/verify_wheel.py` | passed | clean venv 34 package tests、4 M6 smoke、独立 M7 consumer acceptance |
 
 ## 10. 先送り事項
 
