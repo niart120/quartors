@@ -14,6 +14,7 @@ pub struct SearchResult {
     policy: [f32; ACTION_SIZE],
     root_value: f32,
     simulations: u32,
+    node_count: usize,
 }
 
 impl SearchResult {
@@ -39,6 +40,12 @@ impl SearchResult {
     #[must_use]
     pub const fn simulations(&self) -> u32 {
         self.simulations
+    }
+
+    /// Return the number of nodes retained in the contiguous arena.
+    #[must_use]
+    pub const fn node_count(&self) -> usize {
+        self.node_count
     }
 
     /// Select an action from root visits using a seeded temperature distribution.
@@ -951,6 +958,7 @@ fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
         policy,
         root_value: root.mean_value(),
         simulations,
+        node_count: arena.len(),
     }
 }
 

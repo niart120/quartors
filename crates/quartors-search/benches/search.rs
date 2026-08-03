@@ -45,6 +45,34 @@ fn search_benchmarks(criterion: &mut Criterion) {
         });
     });
 
+    let mut scaling = criterion.benchmark_group("simulation_scaling");
+    for simulations in [16, 64, 256] {
+        let mut diagnostic_mcts = Mcts::new(
+            MctsConfig::new(simulations, 1.5, None).expect("config"),
+            UniformEvaluator,
+        );
+        let diagnostic_nodes = diagnostic_mcts
+            .search(State::initial(Player::P0), 0)
+            .expect("diagnostic search")
+            .node_count();
+        let benchmark_id = format!("{simulations}_simulations_{diagnostic_nodes}_nodes");
+        scaling.bench_function(benchmark_id, |bencher| {
+            let mut next_seed = 0;
+            bencher.iter(|| {
+                let mut mcts = Mcts::new(
+                    MctsConfig::new(simulations, 1.5, None).expect("config"),
+                    UniformEvaluator,
+                );
+                next_seed += 1;
+                let result = mcts
+                    .search(State::initial(Player::P0), next_seed)
+                    .expect("search");
+                std::hint::black_box((result.simulations(), result.node_count()))
+            });
+        });
+    }
+    scaling.finish();
+
     let mut branching = criterion.benchmark_group("branching_factor");
     for (name, state) in [
         ("sixteen", State::initial(Player::P0)),

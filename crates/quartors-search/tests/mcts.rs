@@ -51,6 +51,7 @@ fn search_runs_the_requested_simulations_and_never_visits_illegal_actions() {
 
     assert_eq!(result.simulations(), 48);
     assert_eq!(result.visit_counts().iter().sum::<u32>(), 48);
+    assert!(result.node_count() >= 17);
     assert_eq!(result.visit_counts()[0], 0);
     assert!(result.visit_counts()[1..].iter().any(|count| *count > 0));
     assert!(result.root_value().is_finite());
