@@ -100,38 +100,26 @@
 | `bindings/quartors-python/` | modify | selfplay、inference、writer binding、GIL 解放、例外変換 |
 | `python/quartors/` | modify | 公開 class/function と stub |
 | `tests/python/` | modify/new | external/blocking/writer/package test |
-| `spec/wip/unit_005/` | new | M4 の進捗、検証、完了記録 |
+| `spec/complete/unit_005/` | new | M4 の範囲、TDD結果、検証、完了記録 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | final Rust gate |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final Rust gate |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | final Rust gate |
-| `cargo test --doc --workspace --locked` | not run | public Rust docs |
-| `cargo build --workspace --all-features --locked` | not run | workspace build |
-| `cargo tree -p quartors-selfplay --edges normal --locked` | not run | PyO3/NumPy と arena の非依存を確認 |
-| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | not run | declared MSRV |
-| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python static gates |
-| `uv run maturin develop --locked` | not run | native binding |
-| `uv run python -m pytest tests/python` | not run | Python API |
-| `uv run maturin build --release --locked` | not run | wheel build |
-| isolated wheel selfplay smoke | not run | top-level consumer boundary |
-| `cargo test -p quartors-selfplay --locked` | passed | config の境界・既定値・温度 schedule 1 test |
-| `cargo clippy -p quartors-selfplay --all-targets --locked -- -D warnings` | passed | 最初の Rust cycle |
-| `cargo test -p quartors-selfplay --locked` | passed | config 1件、blocking Uniform/Rollout 2件 |
-| `cargo test -p quartors-selfplay --locked` | passed | dataset 完成/失敗2件を加えた計5件。逐次書込 refactor 後も通過 |
-| `cargo test -p quartors-selfplay --locked` | passed | external dummy session 3件を加えた計8件 |
-| `cargo test -p quartors-selfplay --locked` | passed | protocol/backpressure 2件を加えた計10件 |
-| `uv run maturin develop --locked` | passed | CPython 3.13へM4 external session bindingをeditable install |
-| `uv run python -m pytest tests/python/test_selfplay.py` | passed | config、NumPy batch/完走、inference errorの3件 |
-| `uv run ruff check ...` / `uv run ty check --no-progress` | passed | Python公開型とstubを含む対象静的gate |
-| `uv run python -m pytest tests/python/test_selfplay.py` | passed | DatasetWriter/blocking/GILを加えた計6件 |
-| `cargo test -p quartors-selfplay --locked` | passed | FAILED状態回帰を加えた計11件 |
+| `cargo fmt --all -- --check` | passed | benchmark targetを含むworkspace全体に差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | core/data/search/selfplay/PyO3と全benchを含めwarningなし |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | selfplay 11件、既存Rust回帰、全benchmark harness成功。core明示baseline 1件だけignore |
+| `cargo test --doc --workspace --locked` | passed | 中核5 crate。cdylibはdoc test対象外のwarningのみ |
+| `cargo build --workspace --all-features --locked` | passed | 6 workspace crateのdev build成功 |
+| `cargo tree -p quartors-selfplay --edges normal --locked` | passed | core/data/search/serde_jsonのみ。arena/PyO3/NumPyなし |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | 宣言MSRVで全target成功 |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python公開API、stub、全test/smokeを含む |
+| `uv run maturin develop --locked` | passed | CPython 3.13へ最終native bindingをeditable install |
+| `uv run python -m pytest tests/python` | passed | core/search/data/selfplay/package 計25件 |
+| `uv run maturin build --release --locked` | passed | CPython 3.13 release wheel生成 |
+| isolated CPython 3.13 wheel selfplay smoke | passed | top-level `SelfPlaySession`、NumPy dummy model、`DatasetWriter`、deep validationをprivate moduleなしで確認 |
 | `cargo bench -p quartors-selfplay --bench selfplay --locked -- --quick` | passed | rustc 1.96.1、Windows 10.0.26200、AMD64 Family 26 Model 68。8 games/8 simulationsの中央値: blocking concurrency 1 = 544.93 µs、4 = 302.58 µs、external max batch 1 = 640.49 µs、32 = 491.18 µs。専用runnerではないため絶対gateにしない |
 | Python 256-row copy/encode micro measurements | passed | float64 logits/value のC-contiguous変換 8.57 µs、256 observations encode/owned NumPy生成 77.4 µs。`timeit` best of 5、絶対gateにしない |
-| isolated CPython 3.13 wheel selfplay smoke | passed | top-level `SelfPlaySession`、NumPy dummy model、`DatasetWriter`、deep validationをprivate moduleなしで確認 |
 
 ## 10. 先送り事項
 
@@ -141,5 +129,5 @@
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を作成した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / public API に触れる gate を記録した
