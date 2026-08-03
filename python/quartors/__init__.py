@@ -20,6 +20,7 @@ from ._native import (
     DatasetError,
     IllegalActionError,
     InvalidConfigurationError,
+    InvalidInferenceError,
     ProtocolError,
     QuartorsError,
     TerminalStateError,
@@ -29,6 +30,7 @@ from ._native import __version__ as __version__
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from types import TracebackType
 
     import numpy.typing as npt
 
@@ -120,6 +122,22 @@ def _batch_size_error(value: object) -> DatasetError:
     return DatasetError(f"batch_size must be a positive integer, got {value!r}")
 
 
+def _invalid_inference_array_error(name: str, requirement: str, actual: object) -> Exception:
+    return InvalidInferenceError(f"{name} {requirement}, got {actual}")
+
+
+def _positive_protocol_error(name: str, value: object) -> Exception:
+    return ProtocolError(f"{name} must be a positive integer, got {value!r}")
+
+
+def _selfplay_running_error() -> Exception:
+    return ProtocolError("self-play session is already being driven")
+
+
+def _metadata_serialization_error(error: Exception) -> Exception:
+    return DatasetError(f"metadata must be a JSON object: {error}")
+
+
 @dataclass(frozen=True, slots=True)
 class MctsConfig:
     """Validated PUCT search configuration."""
@@ -134,6 +152,47 @@ class MctsConfig:
         if self.max_nodes is not None:
             _validate_unsigned("max_nodes", self.max_nodes, 2 * sys.maxsize + 1)
         _native.validate_mcts_config(self.simulations, self.c_puct, self.max_nodes)
+
+
+@dataclass(frozen=True, slots=True)
+class SelfPlayConfig:
+    """Validated blocking and cooperative self-play configuration."""
+
+    games: int
+    concurrent_games: int = 32
+    mcts: MctsConfig = MctsConfig()
+    temperature: float = 1.0
+    temperature_until_ply: int = 12
+    dirichlet_alpha: float = 0.3
+    root_noise_fraction: float = 0.25
+    seed: int = 0
+    model_version: int = 0
+    max_buffered_samples: int = 65_536
+
+    def __post_init__(self) -> None:
+        """Validate all values through their Rust configuration types."""
+        _validate_unsigned("games", self.games, 2**64 - 1)
+        _validate_unsigned("concurrent_games", self.concurrent_games, 2 * sys.maxsize + 1)
+        if not isinstance(self.mcts, MctsConfig):
+            raise _expected_type_error("mcts", "MctsConfig", self.mcts)
+        _validate_unsigned("temperature_until_ply", self.temperature_until_ply, 2**8 - 1)
+        _validate_unsigned("seed", self.seed, 2**64 - 1)
+        _validate_unsigned("model_version", self.model_version, 2**64 - 1)
+        _validate_unsigned("max_buffered_samples", self.max_buffered_samples, 2 * sys.maxsize + 1)
+        _native.validate_selfplay_config(
+            self.games,
+            self.concurrent_games,
+            self.mcts.simulations,
+            self.mcts.c_puct,
+            self.mcts.max_nodes,
+            self.temperature,
+            self.temperature_until_ply,
+            self.dirichlet_alpha,
+            self.root_noise_fraction,
+            self.seed,
+            self.model_version,
+            self.max_buffered_samples,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,6 +474,313 @@ class SampleBatch:
         policy.setflags(write=False)
         return policy
 
+    @property
+    def _native_value(self) -> _native._SampleBatch:
+        return self.__value
+
+
+class InferenceBatch:
+    """Read-only NumPy inputs for one external self-play inference request."""
+
+    __slots__ = ("__value",)
+
+    def __init__(self, value: _native._InferenceBatch) -> None:
+        """Wrap an owned native batch."""
+        self.__value = value
+
+    def __len__(self) -> int:
+        """Return the number of inference rows."""
+        return len(self.__value)
+
+    @property
+    def id(self) -> int:
+        """Session-local batch identifier required by ``submit_inference``."""
+        return self.__value.id
+
+    @property
+    def observations(self) -> npt.NDArray[np.float32]:
+        """Read-only C-contiguous observations with shape ``(N, 10, 4, 4)``."""
+        return self.__value.observations
+
+    @property
+    def action_masks(self) -> npt.NDArray[np.bool_]:
+        """Read-only C-contiguous legal masks with shape ``(N, 16)``."""
+        return self.__value.action_masks
+
+    @property
+    def model_slots(self) -> npt.NDArray[np.uint8]:
+        """Read-only C-contiguous model slots with shape ``(N,)``."""
+        return self.__value.model_slots
+
+
+@dataclass(frozen=True, slots=True)
+class SelfPlayProgress:
+    """Snapshot of cooperative self-play scheduler state."""
+
+    games_started: int
+    games_completed: int
+    active_games: int
+    buffered_samples: int
+    waiting_for_inference: int
+    has_outstanding_batch: bool
+
+    @classmethod
+    def _from_native(cls, value: _native._SelfPlayProgress) -> Self:
+        return cls(
+            games_started=value.games_started,
+            games_completed=value.games_completed,
+            active_games=value.active_games,
+            buffered_samples=value.buffered_samples,
+            waiting_for_inference=value.waiting_for_inference,
+            has_outstanding_batch=value.has_outstanding_batch,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SelfPlaySummary:
+    """Aggregate terminal-game and training-sample counters."""
+
+    games_completed: int
+    samples_generated: int
+    p0_wins: int
+    p1_wins: int
+    draws: int
+    average_plies: float
+
+    @classmethod
+    def _from_native(cls, value: _native._SelfPlaySummary) -> Self:
+        return cls(
+            games_completed=value.games_completed,
+            samples_generated=value.samples_generated,
+            p0_wins=value.p0_wins,
+            p1_wins=value.p1_wins,
+            draws=value.draws,
+            average_plies=value.average_plies,
+        )
+
+
+def _inference_array(
+    name: str,
+    value: object,
+    shape: tuple[int, ...],
+    *,
+    clip_finite: bool = False,
+) -> npt.NDArray[np.float32]:
+    if not isinstance(value, np.ndarray):
+        raise _invalid_inference_array_error(name, "must be a numpy.ndarray", type(value).__name__)
+    if value.dtype not in (np.dtype(np.float32), np.dtype(np.float64)):
+        raise _invalid_inference_array_error(name, "dtype must be float32 or float64", value.dtype)
+    if value.shape != shape:
+        raise _invalid_inference_array_error(name, f"shape must be {shape}", value.shape)
+    if clip_finite and value.dtype == np.float64:
+        limit = np.finfo(np.float32).max
+        clipped = np.where(np.isfinite(value), np.clip(value, -limit, limit), value)
+        return np.asarray(clipped, dtype=np.float32, order="C")
+    with np.errstate(over="ignore", invalid="ignore"):
+        return np.asarray(value, dtype=np.float32, order="C")
+
+
+class SelfPlaySession:
+    """Single-owner cooperative self-play session for an external NumPy model."""
+
+    __slots__ = ("__value", "_outstanding_rows", "_session_lock", "config")
+
+    def __init__(self, config: SelfPlayConfig) -> None:
+        """Create a session without invoking Python callbacks from Rust."""
+        if not isinstance(config, SelfPlayConfig):
+            raise _expected_type_error("config", "SelfPlayConfig", config)
+        self.config = config
+        self._session_lock = threading.Lock()
+        self._outstanding_rows: int | None = None
+        self.__value = _native._SelfPlaySession(
+            config.games,
+            config.concurrent_games,
+            config.mcts.simulations,
+            config.mcts.c_puct,
+            config.mcts.max_nodes,
+            config.temperature,
+            config.temperature_until_ply,
+            config.dirichlet_alpha,
+            config.root_noise_fraction,
+            config.seed,
+            config.model_version,
+            config.max_buffered_samples,
+        )
+
+    @property
+    def is_finished(self) -> bool:
+        """Whether every configured game reached a terminal state."""
+        return self.__value.is_finished
+
+    @property
+    def progress(self) -> SelfPlayProgress:
+        """Return a scheduler and buffer snapshot."""
+        return SelfPlayProgress._from_native(self.__value.progress)
+
+    def next_inference_batch(self, max_batch_size: int) -> InferenceBatch | None:
+        """Advance games and return the next external inference request."""
+        if (
+            isinstance(max_batch_size, bool)
+            or not isinstance(max_batch_size, int)
+            or max_batch_size <= 0
+        ):
+            raise _positive_protocol_error("max_batch_size", max_batch_size)
+        if not self._session_lock.acquire(blocking=False):
+            raise _selfplay_running_error()
+        try:
+            value = self.__value.next_inference_batch(max_batch_size)
+            if value is None:
+                return None
+            result = InferenceBatch(value)
+            self._outstanding_rows = len(result)
+            return result
+        finally:
+            self._session_lock.release()
+
+    def submit_inference(
+        self,
+        batch_id: int,
+        policy_logits: npt.NDArray[np.float32] | npt.NDArray[np.float64],
+        values: npt.NDArray[np.float32] | npt.NDArray[np.float64],
+    ) -> None:
+        """Validate and submit logits and actor-perspective values for one batch."""
+        _validate_unsigned("batch_id", batch_id, 2**64 - 1)
+        expected = self._outstanding_rows
+        if expected is None:
+            expected = policy_logits.shape[0] if isinstance(policy_logits, np.ndarray) else 0
+        policy = _inference_array(
+            "policy_logits", policy_logits, (expected, ACTION_SIZE), clip_finite=True
+        )
+        value_array = _inference_array("values", values, (expected,))
+        if not self._session_lock.acquire(blocking=False):
+            raise _selfplay_running_error()
+        try:
+            self.__value.submit_inference(batch_id, policy, value_array)
+            self._outstanding_rows = None
+        finally:
+            self._session_lock.release()
+
+    def drain_samples(self, max_samples: int | None = None) -> SampleBatch | None:
+        """Remove finalized samples from the bounded session buffer."""
+        if max_samples is not None and (
+            isinstance(max_samples, bool) or not isinstance(max_samples, int) or max_samples <= 0
+        ):
+            raise _positive_protocol_error("max_samples", max_samples)
+        value = self.__value.drain_samples(max_samples)
+        return None if value is None else SampleBatch(value)
+
+    def finish(self) -> SelfPlaySummary:
+        """Return final counters after every configured game has completed."""
+        return SelfPlaySummary._from_native(self.__value.finish())
+
+
+class DatasetWriter:
+    """Single-owner writer for one new versioned dataset directory."""
+
+    __slots__ = ("__value",)
+
+    def __init__(self, value: _native._DatasetWriter) -> None:
+        """Wrap one native writer created through ``create``."""
+        self.__value = value
+
+    @classmethod
+    def create(
+        cls,
+        path: os.PathLike[str] | str,
+        *,
+        shard_samples: int = 100_000,
+        metadata: Mapping[str, object] | None = None,
+    ) -> Self:
+        """Create a new incomplete dataset without replacing an existing path."""
+        if (
+            isinstance(shard_samples, bool)
+            or not isinstance(shard_samples, int)
+            or shard_samples <= 0
+        ):
+            raise _batch_size_error(shard_samples)
+        metadata_value = {} if metadata is None else dict(metadata)
+        try:
+            metadata_json = json.dumps(metadata_value)
+        except (TypeError, ValueError) as error:
+            raise _metadata_serialization_error(error) from error
+        return cls(_native._DatasetWriter.create(os.fspath(path), shard_samples, metadata_json))
+
+    def __enter__(self) -> Self:
+        """Return this open writer."""
+        return self
+
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        _exception: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> bool:
+        """Publish only when the managed block exits successfully."""
+        if exception_type is None:
+            self.close()
+        return False
+
+    def append(self, batch: SampleBatch) -> None:
+        """Append one immutable native sample batch in row order."""
+        if not isinstance(batch, SampleBatch):
+            raise _expected_type_error("batch", "SampleBatch", batch)
+        self.__value.append(batch._native_value)
+
+    def close(self) -> None:
+        """Flush shards and atomically publish the complete manifest."""
+        self.__value.close()
+
+
+def selfplay_to_dataset(
+    output_path: os.PathLike[str] | str,
+    config: SelfPlayConfig,
+    evaluator: UniformEvaluator | RolloutEvaluator,
+    *,
+    shard_samples: int = 100_000,
+    metadata: Mapping[str, object] | None = None,
+) -> SelfPlaySummary:
+    """Run built-in self-play in Rust and write samples directly to a dataset."""
+    if not isinstance(config, SelfPlayConfig):
+        raise _expected_type_error("config", "SelfPlayConfig", config)
+    if not isinstance(evaluator, (UniformEvaluator, RolloutEvaluator)):
+        raise _expected_type_error("evaluator", "UniformEvaluator or RolloutEvaluator", evaluator)
+    if isinstance(shard_samples, bool) or not isinstance(shard_samples, int) or shard_samples <= 0:
+        raise _batch_size_error(shard_samples)
+    metadata_value = {} if metadata is None else dict(metadata)
+    try:
+        metadata_json = json.dumps(metadata_value)
+    except (TypeError, ValueError) as error:
+        raise _metadata_serialization_error(error) from error
+    if isinstance(evaluator, UniformEvaluator):
+        evaluator_kind = _UNIFORM_EVALUATOR
+        rollouts_per_leaf = 1
+        rollout_limit = 32
+    else:
+        evaluator_kind = _ROLLOUT_EVALUATOR
+        rollouts_per_leaf = evaluator.rollouts_per_leaf
+        rollout_limit = evaluator.rollout_limit
+    value = _native.selfplay_to_dataset(
+        os.fspath(output_path),
+        config.games,
+        config.concurrent_games,
+        config.mcts.simulations,
+        config.mcts.c_puct,
+        config.mcts.max_nodes,
+        config.temperature,
+        config.temperature_until_ply,
+        config.dirichlet_alpha,
+        config.root_noise_fraction,
+        config.seed,
+        config.model_version,
+        config.max_buffered_samples,
+        evaluator_kind,
+        rollouts_per_leaf,
+        rollout_limit,
+        shard_samples,
+        metadata_json,
+    )
+    return SelfPlaySummary._from_native(value)
+
 
 class Dataset:
     """Completed versioned training dataset opened through the public API."""
@@ -558,8 +924,11 @@ __all__ = [
     "CorruptDatasetError",
     "Dataset",
     "DatasetError",
+    "DatasetWriter",
     "IllegalActionError",
+    "InferenceBatch",
     "InvalidConfigurationError",
+    "InvalidInferenceError",
     "Mcts",
     "MctsConfig",
     "Outcome",
@@ -570,11 +939,16 @@ __all__ = [
     "RolloutEvaluator",
     "SampleBatch",
     "SearchResult",
+    "SelfPlayConfig",
+    "SelfPlayProgress",
+    "SelfPlaySession",
+    "SelfPlaySummary",
     "State",
     "TerminalStateError",
     "UniformEvaluator",
     "VersionMismatchError",
     "__version__",
     "encode_states",
+    "selfplay_to_dataset",
     "transform_action",
 ]
