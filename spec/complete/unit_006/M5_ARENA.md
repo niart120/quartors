@@ -98,21 +98,24 @@
 | `bindings/quartors-python/` | modify | Arena native binding、GIL 解放、例外変換 |
 | `python/quartors/` | modify | Python 公開 class/function と stub |
 | `tests/python/` | modify/new | blocking/session/model slot/package test |
-| `spec/wip/unit_006/` | new | M5 の範囲、TDD 状態、検証、完了記録 |
+| `spec/complete/unit_006/` | new | M5 の範囲、TDD 状態、検証、完了記録 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| `cargo fmt --all -- --check` | not run | 実装後に実行 |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | 実装後に実行 |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | 実装後に実行 |
-| `cargo build --workspace --all-features --locked` | not run | 実装後に実行 |
-| `cargo tree -p quartors-arena --edges normal --locked` | not run | 禁止依存を確認 |
-| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python binding 実装後に実行 |
-| `uv run maturin develop --locked` | not run | Python binding 実装後に実行 |
-| `uv run python -m pytest tests/python` | not run | Python binding 実装後に実行 |
-| `uv run maturin build --release --locked` | not run | M5 package 境界の最終確認 |
+| `cargo fmt --all -- --check` | passed | workspace全体に整形差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | Arena、既存crate、binding、全targetを含めwarningなし |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | Arena 9件と既存Rust回帰、benchmark harnessが成功。Coreの明示baseline 1件のみignore |
+| `cargo test --doc --workspace --locked` | passed | 中核5 crate。cdylibはdoc test対象外のwarningのみ |
+| `cargo build --workspace --all-features --locked` | passed | 6 workspace crateのdev build成功 |
+| `cargo tree -p quartors-arena --edges normal --locked` | passed | core/search/rand/rand_chachaのみ。selfplay/data/PyO3/NumPyなし |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | 宣言MSRVで全target成功 |
+| `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | passed | Python公開API、stub、全test/smokeを含む |
+| `uv run maturin develop --locked` | passed | CPython 3.13へ最終native bindingをeditable install |
+| `uv run python -m pytest tests/python` | passed | core/search/data/selfplay/arena/package 計28件 |
+| `uv run maturin build --locked` | passed | CPython 3.13 wheel生成 |
+| isolated CPython 3.13 wheel Arena smoke | passed | top-level `ArenaSession`、slot 0/1 dummy model、最終集計をprivate moduleなしで確認 |
 
 ## 10. 先送り事項
 
@@ -122,5 +125,5 @@
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を作成した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / public API に触れる gate を記録した
