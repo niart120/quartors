@@ -6,6 +6,27 @@ import pytest
 import quartors
 
 
+def test_arena_session_rejects_every_concurrent_drive_method() -> None:
+    config = quartors.ArenaConfig(games=2, concurrent_games=1)
+    external = quartors.AgentSpec.external_mcts(0, quartors.MctsConfig(simulations=1))
+    session = quartors.ArenaSession(config, external, external)
+    policy = np.zeros((0, 16), dtype=np.float32)
+    values = np.zeros((0,), dtype=np.float32)
+
+    assert session._session_lock.acquire(blocking=False)
+    try:
+        calls = (
+            lambda: session.next_inference_batch(1),
+            lambda: session.submit_inference(0, policy, values),
+            session.finish,
+        )
+        for call in calls:
+            with pytest.raises(quartors.ProtocolError, match="already being driven"):
+                call()
+    finally:
+        session._session_lock.release()
+
+
 def test_arena_config_agents_and_blocking_results_are_public_and_validated() -> None:
     config = quartors.ArenaConfig(games=12, concurrent_games=4, paired_roles=True, seed=42)
     random = quartors.AgentSpec.random()

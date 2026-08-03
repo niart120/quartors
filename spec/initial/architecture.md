@@ -825,7 +825,7 @@ VersionMismatch     -> VersionMismatchError
 CorruptData         -> CorruptDatasetError
 ```
 
-panic を例外制御に利用しない。Python 境界では panic 捕捉を有効にし、発生時は一般的な RuntimeError として返しつつ CI でバグとして検出する。
+panic を例外制御に利用しない。Python 境界では PyO3 の FFI guard により panic を `PanicException` へ変換し、unwind を FFI 境界外へ出さない。`PanicException` は `BaseException` の派生であり、通常の入力エラーとして回復させず CI でバグとして検出する。
 
 ### 10.6 型情報
 
@@ -836,6 +836,8 @@ panic を例外制御に利用しない。Python 境界では panic 捕捉を有
 - 公開 Python モジュールの型注釈
 
 NumPy shape までは標準型検査だけで完全には保証できないため、実行時検査を必須とする。
+
+native extension の版と compile target は、`quartors.build_info()` が不変な `BuildInfo` として公開する。target architecture と OS は Rust compile target の定数を使い、Python 実行環境から推測しない。
 
 ### 10.7 ABI と wheel
 

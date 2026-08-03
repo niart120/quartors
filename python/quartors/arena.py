@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 class AgentSpec:
     """Opaque specification for one Arena agent implementation."""
 
-    __slots__ = ("__value",)
+    __slots__ = ("__description", "__value")
+    __description: str
     __value: _native._AgentSpec
 
     def __init__(self) -> None:
@@ -37,15 +38,20 @@ class AgentSpec:
         raise agent_spec_construction_error()
 
     @classmethod
-    def _from_native(cls, value: _native._AgentSpec) -> Self:
+    def _from_native(cls, value: _native._AgentSpec, description: str) -> Self:
         instance = object.__new__(cls)
         instance.__value = value
+        instance.__description = description
         return instance
+
+    def __repr__(self) -> str:
+        """Return the public constructor expression for this agent."""
+        return self.__description
 
     @classmethod
     def random(cls) -> Self:
         """Create an agent that uniformly chooses one legal action."""
-        return cls._from_native(_native._AgentSpec.random())
+        return cls._from_native(_native._AgentSpec.random(), "AgentSpec.random()")
 
     @classmethod
     def rollout_mcts(cls, mcts: MctsConfig, *, rollouts_per_leaf: int = 1) -> Self:
@@ -59,7 +65,8 @@ class AgentSpec:
                 mcts.c_puct,
                 mcts.max_nodes,
                 rollouts_per_leaf,
-            )
+            ),
+            f"AgentSpec.rollout_mcts(mcts={mcts!r}, rollouts_per_leaf={rollouts_per_leaf})",
         )
 
     @classmethod
@@ -74,7 +81,8 @@ class AgentSpec:
                 mcts.simulations,
                 mcts.c_puct,
                 mcts.max_nodes,
-            )
+            ),
+            f"AgentSpec.external_mcts(model_slot={model_slot}, mcts={mcts!r})",
         )
 
     @property
@@ -154,6 +162,13 @@ class ArenaSession:
             config._native_value,
             agent_a._native_value,
             agent_b._native_value,
+        )
+
+    def __repr__(self) -> str:
+        """Return the configured game count, agents, and completion state."""
+        return (
+            f"ArenaSession(games={self.config.games}, agent_a={self.agent_a!r}, "
+            f"agent_b={self.agent_b!r}, finished={self.is_finished})"
         )
 
     @property

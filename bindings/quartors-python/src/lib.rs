@@ -25,6 +25,8 @@ use selfplay::{
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("_BUILD_TARGET_ARCH", std::env::consts::ARCH)?;
+    module.add("_BUILD_TARGET_OS", std::env::consts::OS)?;
     module.add_class::<PyState>()?;
     module.add_class::<PySearchResult>()?;
     module.add_class::<PyInferenceBatch>()?;
@@ -47,4 +49,48 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(py_selfplay_to_dataset, module)?)?;
     module.add_function(wrap_pyfunction!(py_run_arena, module)?)?;
     error::register(module)
+}
+
+#[cfg(test)]
+mod tests {
+    use pyo3::{prelude::*, types::PyDict, wrap_pyfunction};
+
+    #[pyfunction]
+    fn panic_for_test() {
+        panic!("binding panic containment test");
+    }
+
+    #[test]
+    fn pyo3_contains_rust_panics_at_the_python_boundary() {
+        Python::initialize();
+        Python::attach(|py| {
+            let module = PyModule::new(py, "panic_boundary").expect("test module creation");
+            module
+                .add_function(wrap_pyfunction!(panic_for_test, &module).expect("test function"))
+                .expect("add test function");
+            let locals = PyDict::new(py);
+            locals
+                .set_item(
+                    "panic_for_test",
+                    module
+                        .getattr("panic_for_test")
+                        .expect("test function lookup"),
+                )
+                .expect("set test function");
+            py.run(
+                c"caught = False\ntry:\n    panic_for_test()\nexcept BaseException as error:\n    caught = type(error).__name__ == 'PanicException'",
+                None,
+                Some(&locals),
+            )
+            .expect("Python must catch the contained panic");
+
+            let caught = locals
+                .get_item("caught")
+                .expect("caught lookup")
+                .expect("caught value")
+                .extract::<bool>()
+                .expect("caught bool");
+            assert!(caught);
+        });
+    }
 }

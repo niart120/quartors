@@ -80,6 +80,21 @@ quartors.DATASET_FORMAT_VERSION == 1
 
 版番号は学習データとモデルの互換性判定に使う。形が同じでも意味が変わる変更では、必ず対応する版番号を上げる。
 
+実際に読み込まれた native extension の版と compile target は、次の不変な値として取得できる。
+
+```python
+@dataclasses.dataclass(frozen=True, slots=True)
+class BuildInfo:
+    package_version: str
+    target_arch: str
+    target_os: str
+
+
+def build_info() -> BuildInfo: ...
+```
+
+`package_version` は `quartors.__version__` と一致する。`target_arch` と `target_os` は native extension を compile した Rust target の `std::env::consts::ARCH` と `std::env::consts::OS` であり、Python 実行時の platform 文字列から推測しない。
+
 ## 4. 列挙型
 
 ### 4.1 `Player`
@@ -876,7 +891,7 @@ class VersionMismatchError(DatasetError): ...
 class CorruptDatasetError(DatasetError): ...
 ```
 
-Rust の panic を通常の入力エラーへ使わない。panic が Python 境界へ到達した場合はバグとして扱う。
+Rust の panic を通常の入力エラーへ使わない。PyO3 の FFI guard は panic を Python の `PanicException` に変換し、unwind を FFI 境界外へ出さない。`PanicException` は `Exception` ではなく `BaseException` を継承する致命的な binding error であり、発生時はバグとして扱う。
 
 ## 12. スレッドと GIL
 
