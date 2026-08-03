@@ -78,7 +78,7 @@
 | refactor-done | Rollout MCTS が Random より固定回帰対局で多く勝ち、外部 agent を blocking 経路が拒否する | new / regression | integration | red は Rollout が `InvalidAgentAction` で失敗。green は40 game/64 simulations/2 rolloutsの固定回帰とexternal拒否。Randomの既存乱数列を維持してruntimeを分離し、大きいMCTS variantをBox化 |
 | refactor-skipped | external A 対 built-in B の ArenaSession が dummy evaluation で完走し、terminal state を batch に含めない | new | integration | red は `ArenaSession` 未定義の compile failure。green は4 game/2 concurrency/batch上限3、uniform評価、slot 7、terminal除外、最終集計。schedule/accumulatorを共有し駆動方式は分離済みで追加refactorなし |
 | refactor-done | external A/B が slot 0/1 を手番どおりに付け、batch ID、行数、finite、value range、finish 違反を拒否する | edge / regression | integration | paired 4 gameの混在slotとslot別固定出力で完走。outstanding/ID/行数/NaN/Inf/value/finish/failed固定を確認。全search経路のtemperature 0選択をhelperへ集約 |
-| todo | Python top-level API が config/agents/result を公開し、blocking と slot 別 dummy model の session を NumPy batch で完走する | new / package | package | GIL 解放と同時駆動拒否を含む |
+| refactor-done | Python top-level API が config/agents/result を公開し、blocking と slot 別 dummy model の session を NumPy batch で完走する | new / package | package | red はtop-level Arena API欠落。green は公開config/agents/result、blocking、slot別float64 dummy model、readonly配列、shape/NaN error、GIL解放の3件。NumPy変換を共有し全駆動操作へlock適用 |
 
 ## 7. 設計メモ
 

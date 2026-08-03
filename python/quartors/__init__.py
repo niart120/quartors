@@ -134,6 +134,14 @@ def _selfplay_running_error() -> Exception:
     return ProtocolError("self-play session is already being driven")
 
 
+def _arena_running_error() -> Exception:
+    return ProtocolError("Arena session is already being driven")
+
+
+def _agent_spec_construction_error() -> TypeError:
+    return TypeError("AgentSpec objects are created with AgentSpec classmethods")
+
+
 def _metadata_serialization_error(error: Exception) -> Exception:
     return DatasetError(f"metadata must be a JSON object: {error}")
 
@@ -152,6 +160,90 @@ class MctsConfig:
         if self.max_nodes is not None:
             _validate_unsigned("max_nodes", self.max_nodes, 2 * sys.maxsize + 1)
         _native.validate_mcts_config(self.simulations, self.c_puct, self.max_nodes)
+
+
+class AgentSpec:
+    """Opaque specification for one Arena agent implementation."""
+
+    __slots__ = ("__value",)
+    __value: _native._AgentSpec
+
+    def __init__(self) -> None:
+        """Reject direct construction; use an agent classmethod."""
+        raise _agent_spec_construction_error()
+
+    @classmethod
+    def _from_native(cls, value: _native._AgentSpec) -> Self:
+        instance = object.__new__(cls)
+        instance.__value = value
+        return instance
+
+    @classmethod
+    def random(cls) -> Self:
+        """Create an agent that uniformly chooses one legal action."""
+        return cls._from_native(_native._AgentSpec.random())
+
+    @classmethod
+    def rollout_mcts(cls, mcts: MctsConfig, *, rollouts_per_leaf: int = 1) -> Self:
+        """Create a rollout-evaluated MCTS agent."""
+        if not isinstance(mcts, MctsConfig):
+            raise _expected_type_error("mcts", "MctsConfig", mcts)
+        _validate_unsigned("rollouts_per_leaf", rollouts_per_leaf, 2**32 - 1)
+        return cls._from_native(
+            _native._AgentSpec.rollout_mcts(
+                mcts.simulations,
+                mcts.c_puct,
+                mcts.max_nodes,
+                rollouts_per_leaf,
+            )
+        )
+
+    @classmethod
+    def external_mcts(cls, model_slot: int, mcts: MctsConfig) -> Self:
+        """Create an externally evaluated MCTS agent routed to ``model_slot``."""
+        _validate_unsigned("model_slot", model_slot, 2**8 - 1)
+        if not isinstance(mcts, MctsConfig):
+            raise _expected_type_error("mcts", "MctsConfig", mcts)
+        return cls._from_native(
+            _native._AgentSpec.external_mcts(
+                model_slot,
+                mcts.simulations,
+                mcts.c_puct,
+                mcts.max_nodes,
+            )
+        )
+
+    @property
+    def _native_value(self) -> _native._AgentSpec:
+        return self.__value
+
+
+@dataclass(frozen=True, slots=True)
+class ArenaConfig:
+    """Validated scheduling settings for blocking and cooperative Arena runs."""
+
+    games: int
+    concurrent_games: int = 32
+    seed: int = 0
+    paired_roles: bool = True
+
+    def __post_init__(self) -> None:
+        """Validate all values through the Rust Arena configuration."""
+        _validate_unsigned("games", self.games, 2**64 - 1)
+        _validate_unsigned("concurrent_games", self.concurrent_games, 2 * sys.maxsize + 1)
+        _validate_unsigned("seed", self.seed, 2**64 - 1)
+        if not isinstance(self.paired_roles, bool):
+            raise _expected_type_error("paired_roles", "bool", self.paired_roles)
+        _ = self._native_value
+
+    @property
+    def _native_value(self) -> _native._ArenaConfig:
+        return _native._ArenaConfig(
+            self.games,
+            self.concurrent_games,
+            self.seed,
+            self.paired_roles,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,7 +572,7 @@ class SampleBatch:
 
 
 class InferenceBatch:
-    """Read-only NumPy inputs for one external self-play inference request."""
+    """Read-only NumPy inputs for one external inference request."""
 
     __slots__ = ("__value",)
 
@@ -555,6 +647,35 @@ class SelfPlaySummary:
             p0_wins=value.p0_wins,
             p1_wins=value.p1_wins,
             draws=value.draws,
+            average_plies=value.average_plies,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ArenaResult:
+    """Aggregate terminal-game counters for one Arena run."""
+
+    games: int
+    agent_a_wins: int
+    agent_b_wins: int
+    draws: int
+    agent_a_as_p0_wins: int
+    agent_a_as_p1_wins: int
+    agent_b_as_p0_wins: int
+    agent_b_as_p1_wins: int
+    average_plies: float
+
+    @classmethod
+    def _from_native(cls, value: _native._ArenaResult) -> Self:
+        return cls(
+            games=value.games,
+            agent_a_wins=value.agent_a_wins,
+            agent_b_wins=value.agent_b_wins,
+            draws=value.draws,
+            agent_a_as_p0_wins=value.agent_a_as_p0_wins,
+            agent_a_as_p1_wins=value.agent_a_as_p1_wins,
+            agent_b_as_p0_wins=value.agent_b_as_p0_wins,
+            agent_b_as_p1_wins=value.agent_b_as_p1_wins,
             average_plies=value.average_plies,
         )
 
@@ -674,6 +795,95 @@ class SelfPlaySession:
         return SelfPlaySummary._from_native(self.__value.finish())
 
 
+class ArenaSession:
+    """Single-owner cooperative Arena session for one or two external models."""
+
+    __slots__ = (
+        "__value",
+        "_outstanding_rows",
+        "_session_lock",
+        "agent_a",
+        "agent_b",
+        "config",
+    )
+
+    def __init__(self, config: ArenaConfig, agent_a: AgentSpec, agent_b: AgentSpec) -> None:
+        """Create a session without invoking Python callbacks from Rust."""
+        if not isinstance(config, ArenaConfig):
+            raise _expected_type_error("config", "ArenaConfig", config)
+        if not isinstance(agent_a, AgentSpec):
+            raise _expected_type_error("agent_a", "AgentSpec", agent_a)
+        if not isinstance(agent_b, AgentSpec):
+            raise _expected_type_error("agent_b", "AgentSpec", agent_b)
+        self.config = config
+        self.agent_a = agent_a
+        self.agent_b = agent_b
+        self._session_lock = threading.Lock()
+        self._outstanding_rows: int | None = None
+        self.__value = _native._ArenaSession(
+            config._native_value,
+            agent_a._native_value,
+            agent_b._native_value,
+        )
+
+    @property
+    def is_finished(self) -> bool:
+        """Whether every configured game reached a terminal state."""
+        return self.__value.is_finished
+
+    def next_inference_batch(self, max_batch_size: int) -> InferenceBatch | None:
+        """Advance games and return the next external inference request."""
+        if (
+            isinstance(max_batch_size, bool)
+            or not isinstance(max_batch_size, int)
+            or max_batch_size <= 0
+        ):
+            raise _positive_protocol_error("max_batch_size", max_batch_size)
+        if not self._session_lock.acquire(blocking=False):
+            raise _arena_running_error()
+        try:
+            value = self.__value.next_inference_batch(max_batch_size)
+            if value is None:
+                return None
+            result = InferenceBatch(value)
+            self._outstanding_rows = len(result)
+            return result
+        finally:
+            self._session_lock.release()
+
+    def submit_inference(
+        self,
+        batch_id: int,
+        policy_logits: npt.NDArray[np.float32] | npt.NDArray[np.float64],
+        values: npt.NDArray[np.float32] | npt.NDArray[np.float64],
+    ) -> None:
+        """Validate and submit logits and actor-perspective values for one batch."""
+        _validate_unsigned("batch_id", batch_id, 2**64 - 1)
+        expected = self._outstanding_rows
+        if expected is None:
+            expected = policy_logits.shape[0] if isinstance(policy_logits, np.ndarray) else 0
+        policy = _inference_array(
+            "policy_logits", policy_logits, (expected, ACTION_SIZE), clip_finite=True
+        )
+        value_array = _inference_array("values", values, (expected,))
+        if not self._session_lock.acquire(blocking=False):
+            raise _arena_running_error()
+        try:
+            self.__value.submit_inference(batch_id, policy, value_array)
+            self._outstanding_rows = None
+        finally:
+            self._session_lock.release()
+
+    def finish(self) -> ArenaResult:
+        """Return final counters after every configured game has completed."""
+        if not self._session_lock.acquire(blocking=False):
+            raise _arena_running_error()
+        try:
+            return ArenaResult._from_native(self.__value.finish())
+        finally:
+            self._session_lock.release()
+
+
 class DatasetWriter:
     """Single-owner writer for one new versioned dataset directory."""
 
@@ -729,6 +939,22 @@ class DatasetWriter:
     def close(self) -> None:
         """Flush shards and atomically publish the complete manifest."""
         self.__value.close()
+
+
+def run_arena(config: ArenaConfig, agent_a: AgentSpec, agent_b: AgentSpec) -> ArenaResult:
+    """Run a complete Arena using built-in Rust agents."""
+    if not isinstance(config, ArenaConfig):
+        raise _expected_type_error("config", "ArenaConfig", config)
+    if not isinstance(agent_a, AgentSpec):
+        raise _expected_type_error("agent_a", "AgentSpec", agent_a)
+    if not isinstance(agent_b, AgentSpec):
+        raise _expected_type_error("agent_b", "AgentSpec", agent_b)
+    value = _native.run_arena(
+        config._native_value,
+        agent_a._native_value,
+        agent_b._native_value,
+    )
+    return ArenaResult._from_native(value)
 
 
 def selfplay_to_dataset(
@@ -920,6 +1146,10 @@ __all__ = [
     "OBSERVATION_SHAPE",
     "OBSERVATION_VERSION",
     "STATE_ENCODING_VERSION",
+    "AgentSpec",
+    "ArenaConfig",
+    "ArenaResult",
+    "ArenaSession",
     "BoardSymmetry",
     "CorruptDatasetError",
     "Dataset",
@@ -949,6 +1179,7 @@ __all__ = [
     "VersionMismatchError",
     "__version__",
     "encode_states",
+    "run_arena",
     "selfplay_to_dataset",
     "transform_action",
 ]
