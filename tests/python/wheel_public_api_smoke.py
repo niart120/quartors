@@ -91,7 +91,7 @@ def main() -> None:
         transform_action,
     )
     assert all(value.__module__ == "quartors" for value in public_objects)
-    assert __version__ == build_info().package_version == "0.1.0"
+    assert __version__ == build_info().package_version == "0.1.1"
     assert build_info().target_arch
     assert build_info().target_os
     assert (
