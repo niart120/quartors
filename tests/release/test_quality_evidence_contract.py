@@ -11,7 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_data_and_python_transfer_benchmarks_exist() -> None:
+def test_data_and_python_inference_benchmarks_exist() -> None:
     """Cover the performance surfaces not supplied by earlier milestones."""
     data_manifest = tomllib.loads(
         (ROOT / "crates/quartors-data/Cargo.toml").read_text(encoding="utf-8")
@@ -20,6 +20,7 @@ def test_data_and_python_transfer_benchmarks_exist() -> None:
     assert "data" in bench_names
     assert (ROOT / "crates/quartors-data/benches/data.rs").is_file()
     assert (ROOT / "benches/python_transfer.py").is_file()
+    assert (ROOT / "benches/python_session_threads.py").is_file()
 
 
 def test_release_baseline_and_license_policy_exist() -> None:

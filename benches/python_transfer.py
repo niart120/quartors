@@ -1,4 +1,4 @@
-"""Measure Python/Rust inference-batch array transfer without model execution."""
+"""Measure cached access to one prepared Python inference batch."""
 
 from __future__ import annotations
 
@@ -32,10 +32,9 @@ def inference_batch(rows: int) -> quartors.InferenceBatch:
 
 
 def benchmark(rows: int, iterations: int) -> dict[str, float | int | str]:
-    """Return transfer throughput for the three public request arrays."""
+    """Return property-access throughput for the three public request arrays."""
     request = inference_batch(rows)
     actual_rows = len(request)
-    bytes_per_iteration = actual_rows * (10 * 4 * 4 * 4 + quartors.ACTION_SIZE + 1)
 
     for _ in range(10):
         warmup = (request.observations, request.action_masks, request.model_slots)
@@ -52,14 +51,13 @@ def benchmark(rows: int, iterations: int) -> dict[str, float | int | str]:
             error = RuntimeError("inference batch arrays changed row count")
             raise error
     seconds = time.perf_counter() - started
-    total_bytes = bytes_per_iteration * iterations
     return {
-        "benchmark": "python_rust_inference_batch_arrays",
+        "benchmark": "python_inference_batch_cached_array_access",
         "rows": actual_rows,
         "iterations": iterations,
         "seconds": seconds,
-        "calls_per_second": iterations / seconds,
-        "mebibytes_per_second": total_bytes / seconds / (1024 * 1024),
+        "batches_per_second": iterations / seconds,
+        "property_reads_per_second": iterations * 3 / seconds,
         "python": platform.python_version(),
         "platform": platform.platform(),
         "quartors": quartors.__version__,
@@ -70,7 +68,7 @@ def parse_args() -> argparse.Namespace:
     """Parse repeatable benchmark dimensions."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=int, default=32)
-    parser.add_argument("--iterations", type=int, default=10_000)
+    parser.add_argument("--iterations", type=int, default=5_000_000)
     return parser.parse_args()
 
 

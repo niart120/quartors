@@ -1,4 +1,4 @@
-"""Compare sequential and threaded progress of independent self-play sessions."""
+"""Compare sequential and threaded progress of independent inference sessions."""
 
 from __future__ import annotations
 
@@ -11,16 +11,22 @@ import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 import numpy as np
 
 import quartors
+
+SessionKind = Literal["selfplay", "arena"]
+ArrayAccess = Literal["public-arrays", "session-core"]
 
 
 @dataclass(frozen=True, slots=True)
 class Workload:
     """Fixed work assigned to each independent session."""
 
+    session: SessionKind
+    array_access: ArrayAccess
     games_per_worker: int
     concurrent_games: int
     simulations: int
@@ -39,8 +45,8 @@ class WorkerResult:
     max_inference_rows: int
     games_completed: int
     samples_generated: int
-    p0_wins: int
-    p1_wins: int
+    first_wins: int
+    second_wins: int
     draws: int
 
     def semantic_signature(self) -> tuple[int, ...]:
@@ -51,8 +57,8 @@ class WorkerResult:
             self.max_inference_rows,
             self.games_completed,
             self.samples_generated,
-            self.p0_wins,
-            self.p1_wins,
+            self.first_wins,
+            self.second_wins,
             self.draws,
         )
 
@@ -65,22 +71,80 @@ class RunResult:
     workers: tuple[WorkerResult, ...]
 
 
+def _create_session(
+    workload: Workload, worker: int
+) -> quartors.SelfPlaySession | quartors.ArenaSession:
+    """Create one deterministic cooperative session for the selected workload."""
+    mcts = quartors.MctsConfig(simulations=workload.simulations)
+    if workload.session == "selfplay":
+        return quartors.SelfPlaySession(
+            quartors.SelfPlayConfig(
+                games=workload.games_per_worker,
+                concurrent_games=workload.concurrent_games,
+                mcts=mcts,
+                seed=workload.seed + worker,
+                model_version=1,
+                max_buffered_samples=workload.games_per_worker * quartors.MAX_PLIES,
+            )
+        )
+    return quartors.ArenaSession(
+        quartors.ArenaConfig(
+            games=workload.games_per_worker,
+            concurrent_games=workload.concurrent_games,
+            seed=workload.seed + worker,
+            paired_roles=True,
+        ),
+        quartors.AgentSpec.external_mcts(0, mcts),
+        quartors.AgentSpec.external_mcts(1, mcts),
+    )
+
+
+def _read_public_arrays(request: quartors.InferenceBatch, rows: int) -> None:
+    """Read the three arrays consumed by a real external inference loop."""
+    observations = request.observations
+    action_masks = request.action_masks
+    model_slots = request.model_slots
+    if observations.shape != (rows, *quartors.OBSERVATION_SHAPE):
+        error = RuntimeError("observation row count changed while reading an inference batch")
+        raise error
+    if action_masks.shape != (rows, quartors.ACTION_SIZE):
+        error = RuntimeError("action-mask row count changed while reading an inference batch")
+        raise error
+    if model_slots.shape != (rows,):
+        error = RuntimeError("model-slot row count changed while reading an inference batch")
+        raise error
+
+
+def _finish_session(
+    session: quartors.SelfPlaySession | quartors.ArenaSession,
+) -> tuple[int, int, int, int, int]:
+    """Normalize deterministic completion counters across both session APIs."""
+    if isinstance(session, quartors.SelfPlaySession):
+        summary = session.finish()
+        return (
+            summary.games_completed,
+            summary.samples_generated,
+            summary.p0_wins,
+            summary.p1_wins,
+            summary.draws,
+        )
+    result = session.finish()
+    return (
+        result.games,
+        0,
+        result.agent_a_wins,
+        result.agent_b_wins,
+        result.draws,
+    )
+
+
 def _drive_session(
     workload: Workload,
     worker: int,
     start_barrier: threading.Barrier | None = None,
 ) -> WorkerResult:
-    """Complete one session with cached uniform inference arrays."""
-    session = quartors.SelfPlaySession(
-        quartors.SelfPlayConfig(
-            games=workload.games_per_worker,
-            concurrent_games=workload.concurrent_games,
-            mcts=quartors.MctsConfig(simulations=workload.simulations),
-            seed=workload.seed + worker,
-            model_version=1,
-            max_buffered_samples=workload.games_per_worker * quartors.MAX_PLIES,
-        )
-    )
+    """Complete one session with cached uniform inference result arrays."""
+    session = _create_session(workload, worker)
     arrays_by_rows: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     inference_calls = 0
     inference_rows = 0
@@ -92,9 +156,12 @@ def _drive_session(
     while not session.is_finished:
         request = session.next_inference_batch(workload.max_batch_size)
         if request is None:
-            session.drain_samples()
+            if isinstance(session, quartors.SelfPlaySession):
+                session.drain_samples()
             continue
         rows = len(request)
+        if workload.array_access == "public-arrays":
+            _read_public_arrays(request, rows)
         arrays = arrays_by_rows.get(rows)
         if arrays is None:
             arrays = (
@@ -107,18 +174,18 @@ def _drive_session(
         inference_rows += rows
         max_inference_rows = max(max_inference_rows, rows)
     seconds = time.perf_counter() - started
-    summary = session.finish()
+    games_completed, samples_generated, first_wins, second_wins, draws = _finish_session(session)
     return WorkerResult(
         worker=worker,
         seconds=seconds,
         inference_calls=inference_calls,
         inference_rows=inference_rows,
         max_inference_rows=max_inference_rows,
-        games_completed=summary.games_completed,
-        samples_generated=summary.samples_generated,
-        p0_wins=summary.p0_wins,
-        p1_wins=summary.p1_wins,
-        draws=summary.draws,
+        games_completed=games_completed,
+        samples_generated=samples_generated,
+        first_wins=first_wins,
+        second_wins=second_wins,
+        draws=draws,
     )
 
 
@@ -134,7 +201,7 @@ def _run_threaded(workload: Workload, workers: int) -> RunResult:
     barrier = threading.Barrier(workers + 1)
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=workers,
-        thread_name_prefix="quartors-selfplay",
+        thread_name_prefix=f"quartors-{workload.session}",
     ) as executor:
         futures = [
             executor.submit(_drive_session, workload, worker, barrier) for worker in range(workers)
@@ -165,9 +232,12 @@ def _verify_equivalent(sequential: RunResult, threaded: RunResult) -> None:
 
 def benchmark(workload: Workload, workers: int, repeats: int) -> dict[str, object]:
     """Return repeatable sequential/threaded timings and semantic evidence."""
+    warmup_games = 2 if workload.session == "arena" else 1
     _drive_session(
         Workload(
-            games_per_worker=1,
+            session=workload.session,
+            array_access=workload.array_access,
+            games_per_worker=warmup_games,
             concurrent_games=1,
             simulations=min(workload.simulations, 16),
             max_batch_size=1,
@@ -195,7 +265,7 @@ def benchmark(workload: Workload, workers: int, repeats: int) -> dict[str, objec
     median_threaded = statistics.median(threaded_seconds)
     speedup = median_sequential / median_threaded
     return {
-        "benchmark": "independent_selfplay_session_threads",
+        "benchmark": "independent_inference_session_threads",
         "workload": asdict(workload),
         "workers": workers,
         "repeats": repeats,
@@ -215,8 +285,15 @@ def benchmark(workload: Workload, workers: int, repeats: int) -> dict[str, objec
 def parse_args() -> argparse.Namespace:
     """Parse benchmark workload and optional acceptance threshold."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--session", choices=("selfplay", "arena"), default="selfplay")
+    parser.add_argument(
+        "--array-access",
+        choices=("public-arrays", "session-core"),
+        default="public-arrays",
+        help="read all public request arrays or isolate session state-machine work",
+    )
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--games-per-worker", type=int, default=32)
+    parser.add_argument("--games-per-worker", type=int, default=128)
     parser.add_argument("--concurrent-games", type=int, default=32)
     parser.add_argument("--simulations", type=int, default=200)
     parser.add_argument("--max-batch-size", type=int, default=32)
@@ -246,6 +323,9 @@ def _validate_args(args: argparse.Namespace) -> None:
     if args.concurrent_games > args.games_per_worker:
         error = ValueError("concurrent_games must not exceed games_per_worker")
         raise error
+    if args.session == "arena" and args.games_per_worker % 2 != 0:
+        error = ValueError("arena games_per_worker must be even for paired roles")
+        raise error
     if args.seed < 0:
         error = ValueError("seed must be non-negative")
         raise error
@@ -259,6 +339,8 @@ def main() -> None:
     args = parse_args()
     _validate_args(args)
     workload = Workload(
+        session=args.session,
+        array_access=args.array_access,
         games_per_worker=args.games_per_worker,
         concurrent_games=args.concurrent_games,
         simulations=args.simulations,

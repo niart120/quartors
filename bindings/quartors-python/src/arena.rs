@@ -2,7 +2,7 @@
 
 use crate::{
     error::*,
-    inference::{PyInferenceBatch, evaluations_from_arrays},
+    inference::{PreparedInferenceBatch, PyInferenceBatch, evaluations_from_arrays},
     prelude::*,
     search::config_error,
 };
@@ -160,19 +160,28 @@ impl PyArenaSession {
         py: Python<'_>,
         max_batch_size: usize,
     ) -> PyResult<Option<PyInferenceBatch>> {
-        py.detach(|| self.inner.next_inference_batch(max_batch_size))
-            .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
-            .map_err(arena_session_error)
+        let batch = py
+            .detach(|| {
+                self.inner
+                    .next_inference_batch(max_batch_size)
+                    .map(|batch| batch.map(PreparedInferenceBatch::try_from))
+            })
+            .map_err(arena_session_error)?;
+        batch
+            .transpose()
+            .map_err(QuartorsError::new_err)?
+            .map(|batch| batch.into_python(py))
+            .transpose()
     }
     fn submit_inference(
         &mut self,
+        py: Python<'_>,
         batch_id: u64,
         policy_logits: PyReadonlyArray2<'_, f32>,
         values: PyReadonlyArray1<'_, f32>,
     ) -> PyResult<()> {
         let evaluations = evaluations_from_arrays(policy_logits, values)?;
-        self.inner
-            .submit_inference(batch_id, &evaluations)
+        py.detach(|| self.inner.submit_inference(batch_id, &evaluations))
             .map_err(arena_session_error)
     }
     fn finish(&self) -> PyResult<PyArenaResult> {

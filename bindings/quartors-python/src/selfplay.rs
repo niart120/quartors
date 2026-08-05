@@ -3,7 +3,7 @@
 use crate::{
     data::{PySampleBatch, dataset_error},
     error::*,
-    inference::{PyInferenceBatch, evaluations_from_arrays},
+    inference::{PreparedInferenceBatch, PyInferenceBatch, evaluations_from_arrays},
     prelude::*,
     search::{ROLLOUT_EVALUATOR, UNIFORM_EVALUATOR, config_error, rollout_config_error},
 };
@@ -207,9 +207,18 @@ impl PySelfPlaySession {
         py: Python<'_>,
         max_batch_size: usize,
     ) -> PyResult<Option<PyInferenceBatch>> {
-        py.detach(|| self.inner.next_inference_batch(max_batch_size))
-            .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
-            .map_err(session_error)
+        let batch = py
+            .detach(|| {
+                self.inner
+                    .next_inference_batch(max_batch_size)
+                    .map(|batch| batch.map(PreparedInferenceBatch::try_from))
+            })
+            .map_err(session_error)?;
+        batch
+            .transpose()
+            .map_err(QuartorsError::new_err)?
+            .map(|batch| batch.into_python(py))
+            .transpose()
     }
     fn submit_inference(
         &mut self,
