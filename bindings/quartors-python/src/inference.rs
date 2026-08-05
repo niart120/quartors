@@ -1,6 +1,8 @@
 //! Shared inference batch and evaluation array conversion.
 
-use crate::{data::make_readonly, error::*, prelude::*};
+use numpy::{Element, PyArray, ndarray::Dimension};
+
+use crate::{error::*, prelude::*};
 
 #[pyclass(
     name = "_InferenceBatch",
@@ -8,52 +10,100 @@ use crate::{data::make_readonly, error::*, prelude::*};
     skip_from_py_object,
     module = "quartors._native"
 )]
-#[derive(Clone)]
 pub(crate) struct PyInferenceBatch {
-    pub(crate) inner: RustInferenceBatch,
+    id: u64,
+    len: usize,
+    observations: Py<PyArray4<f32>>,
+    action_masks: Py<PyArray2<bool>>,
+    model_slots: Py<PyArray1<u8>>,
 }
 
 #[pymethods]
 impl PyInferenceBatch {
     fn __len__(&self) -> usize {
-        self.inner.len()
+        self.len
     }
     #[getter]
     fn id(&self) -> u64 {
-        self.inner.id()
+        self.id
     }
     #[getter]
-    fn observations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray4<f32>>> {
-        let mut values = Vec::with_capacity(self.inner.len() * OBSERVATION_SIZE);
-        for state in self.inner.states() {
+    fn observations(&self, py: Python<'_>) -> Py<PyArray4<f32>> {
+        self.observations.clone_ref(py)
+    }
+    #[getter]
+    fn action_masks(&self, py: Python<'_>) -> Py<PyArray2<bool>> {
+        self.action_masks.clone_ref(py)
+    }
+    #[getter]
+    fn model_slots(&self, py: Python<'_>) -> Py<PyArray1<u8>> {
+        self.model_slots.clone_ref(py)
+    }
+}
+
+pub(crate) struct PreparedInferenceBatch {
+    id: u64,
+    len: usize,
+    observations: Vec<f32>,
+    action_masks: Vec<bool>,
+    model_slots: Vec<u8>,
+}
+
+impl TryFrom<RustInferenceBatch> for PreparedInferenceBatch {
+    type Error = String;
+
+    fn try_from(batch: RustInferenceBatch) -> Result<Self, Self::Error> {
+        let len = batch.len();
+        let mut observations = Vec::with_capacity(len * OBSERVATION_SIZE);
+        let mut action_masks = Vec::with_capacity(len * ACTION_SIZE);
+        for state in batch.states() {
             let mut observation = [0.0; OBSERVATION_SIZE];
             state
                 .observation_v1(&mut observation)
-                .map_err(|error| QuartorsError::new_err(error.to_string()))?;
-            values.extend_from_slice(&observation);
+                .map_err(|error| error.to_string())?;
+            observations.extend_from_slice(&observation);
+            action_masks.extend_from_slice(&state.action_mask());
         }
-        let array = values
+        Ok(Self {
+            id: batch.id(),
+            len,
+            observations,
+            action_masks,
+            model_slots: batch.model_slots().to_vec(),
+        })
+    }
+}
+
+impl PreparedInferenceBatch {
+    pub(crate) fn into_python(self, py: Python<'_>) -> PyResult<PyInferenceBatch> {
+        let observations = self
+            .observations
             .into_pyarray(py)
-            .reshape([self.inner.len(), 10, 4, 4])?;
-        make_readonly(&array)?;
-        Ok(array)
-    }
-    #[getter]
-    fn action_masks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
-        let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
-        for state in self.inner.states() {
-            values.extend_from_slice(&state.action_mask());
-        }
-        let array = values
+            .reshape([self.len, 10, 4, 4])?;
+        let action_masks = self
+            .action_masks
             .into_pyarray(py)
-            .reshape([self.inner.len(), ACTION_SIZE])?;
-        make_readonly(&array)?;
-        Ok(array)
+            .reshape([self.len, ACTION_SIZE])?;
+        Ok(PyInferenceBatch {
+            id: self.id,
+            len: self.len,
+            observations: into_readonly_owned(observations)?,
+            action_masks: into_readonly_owned(action_masks)?,
+            model_slots: into_readonly_owned(self.model_slots.into_pyarray(py))?,
+        })
     }
-    #[getter]
-    fn model_slots<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
-        crate::data::readonly_array(self.inner.model_slots().to_vec().into_pyarray(py))
-    }
+}
+
+fn into_readonly_owned<T, D>(array: Bound<'_, PyArray<T, D>>) -> PyResult<Py<PyArray<T, D>>>
+where
+    T: Element,
+    D: Dimension,
+{
+    let readonly = array
+        .try_into_readwrite()
+        .map_err(|error| QuartorsError::new_err(error.to_string()))?
+        .make_nonwriteable();
+    Ok((*readonly).clone().unbind())
 }
 
 pub(crate) fn evaluations_from_arrays(

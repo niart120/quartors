@@ -3,7 +3,7 @@
 use crate::{
     data::{PySampleBatch, dataset_error},
     error::*,
-    inference::{PyInferenceBatch, evaluations_from_arrays},
+    inference::{PreparedInferenceBatch, PyInferenceBatch, evaluations_from_arrays},
     prelude::*,
     search::{ROLLOUT_EVALUATOR, UNIFORM_EVALUATOR, config_error, rollout_config_error},
 };
@@ -204,22 +204,31 @@ impl PySelfPlaySession {
     }
     fn next_inference_batch(
         &mut self,
+        py: Python<'_>,
         max_batch_size: usize,
     ) -> PyResult<Option<PyInferenceBatch>> {
-        self.inner
-            .next_inference_batch(max_batch_size)
-            .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
-            .map_err(session_error)
+        let batch = py
+            .detach(|| {
+                self.inner
+                    .next_inference_batch(max_batch_size)
+                    .map(|batch| batch.map(PreparedInferenceBatch::try_from))
+            })
+            .map_err(session_error)?;
+        batch
+            .transpose()
+            .map_err(QuartorsError::new_err)?
+            .map(|batch| batch.into_python(py))
+            .transpose()
     }
     fn submit_inference(
         &mut self,
+        py: Python<'_>,
         batch_id: u64,
         policy_logits: PyReadonlyArray2<'_, f32>,
         values: PyReadonlyArray1<'_, f32>,
     ) -> PyResult<()> {
         let evaluations = evaluations_from_arrays(policy_logits, values)?;
-        self.inner
-            .submit_inference(batch_id, &evaluations)
+        py.detach(|| self.inner.submit_inference(batch_id, &evaluations))
             .map_err(session_error)
     }
     fn drain_samples(&mut self, max_samples: Option<usize>) -> PyResult<Option<PySampleBatch>> {
