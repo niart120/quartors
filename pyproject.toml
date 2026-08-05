@@ -1,6 +1,6 @@
 [project]
 name = "quartors"
-version = "0.1.0"
+version = "0.1.1"
 description = "Quarto game engine, search, self-play, arena, and dataset tooling."
 readme = "README.md"
 authors = [

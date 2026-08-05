@@ -110,7 +110,7 @@ def test_release_runbook_and_version_guard_exist() -> None:
     assert version_guard.is_file()
 
 
-@pytest.mark.parametrize("tag", ["0.1.0", "v0.1.1", "v0.1.0rc1"])
+@pytest.mark.parametrize("tag", ["0.1.1", "v0.1.2", "v0.1.1rc1"])
 def test_release_version_guard_rejects_invalid_or_mismatched_tags(tag: str) -> None:
     """Prevent prerelease, unprefixed, or metadata-mismatched production tags."""
     completed = subprocess.run(  # noqa: S603

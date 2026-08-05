@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-arena"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "quartors-core",
  "quartors-search",
@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "proptest",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-data"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "quartors-core",
@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-python"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "numpy",
  "pyo3",
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "quartors-core",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "quartors-selfplay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "quartors-core",

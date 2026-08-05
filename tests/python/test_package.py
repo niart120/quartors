@@ -8,7 +8,7 @@ from quartors import arena, core, data, inference, search, selfplay
 
 
 def test_public_package_exposes_distribution_version() -> None:
-    assert quartors.__version__ == version("quartors") == "0.1.0"
+    assert quartors.__version__ == version("quartors") == "0.1.1"
 
 
 def test_public_package_exposes_complete_m6_surface_and_build_information() -> None:
