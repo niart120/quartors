@@ -36,6 +36,7 @@ class WorkerResult:
     seconds: float
     inference_calls: int
     inference_rows: int
+    max_inference_rows: int
     games_completed: int
     samples_generated: int
     p0_wins: int
@@ -47,6 +48,7 @@ class WorkerResult:
         return (
             self.inference_calls,
             self.inference_rows,
+            self.max_inference_rows,
             self.games_completed,
             self.samples_generated,
             self.p0_wins,
@@ -82,6 +84,7 @@ def _drive_session(
     arrays_by_rows: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     inference_calls = 0
     inference_rows = 0
+    max_inference_rows = 0
 
     if start_barrier is not None:
         start_barrier.wait()
@@ -102,6 +105,7 @@ def _drive_session(
         session.submit_inference(request.id, *arrays)
         inference_calls += 1
         inference_rows += rows
+        max_inference_rows = max(max_inference_rows, rows)
     seconds = time.perf_counter() - started
     summary = session.finish()
     return WorkerResult(
@@ -109,6 +113,7 @@ def _drive_session(
         seconds=seconds,
         inference_calls=inference_calls,
         inference_rows=inference_rows,
+        max_inference_rows=max_inference_rows,
         games_completed=summary.games_completed,
         samples_generated=summary.samples_generated,
         p0_wins=summary.p0_wins,
@@ -211,12 +216,12 @@ def parse_args() -> argparse.Namespace:
     """Parse benchmark workload and optional acceptance threshold."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--games-per-worker", type=int, default=8)
-    parser.add_argument("--concurrent-games", type=int, default=8)
-    parser.add_argument("--simulations", type=int, default=800)
-    parser.add_argument("--max-batch-size", type=int, default=8)
+    parser.add_argument("--games-per-worker", type=int, default=32)
+    parser.add_argument("--concurrent-games", type=int, default=32)
+    parser.add_argument("--simulations", type=int, default=200)
+    parser.add_argument("--max-batch-size", type=int, default=32)
     parser.add_argument("--seed", type=int, default=2026)
-    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--min-speedup", type=float)
     return parser.parse_args()
 

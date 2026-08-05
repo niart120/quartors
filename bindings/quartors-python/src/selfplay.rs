@@ -204,22 +204,22 @@ impl PySelfPlaySession {
     }
     fn next_inference_batch(
         &mut self,
+        py: Python<'_>,
         max_batch_size: usize,
     ) -> PyResult<Option<PyInferenceBatch>> {
-        self.inner
-            .next_inference_batch(max_batch_size)
+        py.detach(|| self.inner.next_inference_batch(max_batch_size))
             .map(|batch| batch.map(|inner| PyInferenceBatch { inner }))
             .map_err(session_error)
     }
     fn submit_inference(
         &mut self,
+        py: Python<'_>,
         batch_id: u64,
         policy_logits: PyReadonlyArray2<'_, f32>,
         values: PyReadonlyArray1<'_, f32>,
     ) -> PyResult<()> {
         let evaluations = evaluations_from_arrays(policy_logits, values)?;
-        self.inner
-            .submit_inference(batch_id, &evaluations)
+        py.detach(|| self.inner.submit_inference(batch_id, &evaluations))
             .map_err(session_error)
     }
     fn drain_samples(&mut self, max_samples: Option<usize>) -> PyResult<Option<PySampleBatch>> {

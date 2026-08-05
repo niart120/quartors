@@ -4,7 +4,7 @@
 
 ### 1.1 目的
 
-外部推論を使う独立した `SelfPlaySession` を複数の Python スレッドからそれぞれ駆動したとき、Rust 側の局面進行を並行実行できるようにする。修正前後を同一条件で比較できるベンチを保存し、公開 API、推論プロトコル、データ・符号化版を変えずに PyO3 境界の GIL 解放漏れを修正する。
+外部推論を使う独立した `SelfPlaySession` を複数の Python スレッドからそれぞれ駆動したとき、Rust 側の局面進行を並行実行できるようにする。修正前後を同一条件で比較できるベンチを保存し、公開 API、推論プロトコル、データ・符号化版を変えずに PyO3 境界の GIL 解放漏れを修正する。検証により、局面進行は `next_inference_batch()` と `submit_inference()` の両方に分かれることが判明したため、Python オブジェクトを扱わない両区間を対象とする。
 
 ### 1.2 起点 / source
 
@@ -28,13 +28,14 @@
 - 独立した2個以上の `SelfPlaySession` を逐次・Pythonスレッド並列で完走させる再現ベンチ。
 - 固定 seed と一様推論値による逐次・並列結果の照合。
 - 逐次時間、並列時間、速度向上率の JSON 出力と明示閾値による終了状態。
-- `PySelfPlaySession.next_inference_batch()` の Rust advance 区間だけの GIL 解放。
+- `PySelfPlaySession.next_inference_batch()` の Rust advance 区間の GIL 解放。
+- NumPy 配列を Rust 所有の評価値へ変換した後の `submit_inference()` 区間の GIL 解放。
 - Rust、Python、wheel、self-play protocol の回帰検証。
 
 ## 3. 対象外
 
 - 同一 session の複数スレッド所有または同時駆動。
-- `submit_inference()`、`drain_samples()`、`finish()` の契約変更。
+- `submit_inference()`、`drain_samples()`、`finish()` の公開契約変更。
 - 複数 session の推論要求を1個の batch へ統合する scheduler。
 - Rust の自己対戦、MCTS、seed、backpressure、データ生成アルゴリズムの変更。
 - Python 公開 API、stub、データ形式、state/action/observation 符号化版の変更。
@@ -57,6 +58,7 @@
 | 再現ベンチ | 固定 workload の独立 session 群 | 逐次・並列の両方が完走し、worker ごとの結果が一致する | GPU、学習、worker 間 batch 統合は含めない |
 | 性能判定 | 複数回の逐次・並列実行 | 中央値から `sequential / parallel` を算出し、指定閾値未満なら非0終了する | 閾値は実行 command で明示する |
 | GIL 解放 | native `next_inference_batch()` 呼出中 | Rust advance 中に別 session の Python thread が同じ処理を実行できる | Python object 変換前に GIL を再取得する |
+| submit の GIL 解放 | NumPy 配列を Rust `Evaluation` へ変換済み | 検証、探索木の展開、backup 中に別 session を進められる | NumPy 参照を解放区間へ持ち込まない |
 | session 所有権 | 同一 session への競合呼出 | 既存どおり `ProtocolError` で拒否する | session ごとの Python lock は維持する |
 | 互換性 | 既存 public self-play loop | API、要求ID、配列、例外、sample/summary が変わらない | version 定数を変更しない |
 
@@ -64,8 +66,8 @@
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| red | 独立 session の逐次・並列完走を同じ workload で比較し、結果一致と速度向上閾値を機械判定できる | new / characterization | integration / benchmark | 修正前は逐次0.290177秒、並列0.304652秒、0.952487倍。結果一致後、1.20倍閾値で終了コード1 |
-| todo | `next_inference_batch()` の Rust advance 中に GIL を解放し、同じベンチが速度向上閾値を満たす | regression | PyO3 integration | Arena と同じ `Python::detach` 境界を使う |
+| refactor-skipped | 独立 session の逐次・並列完走を同じ workload で比較し、結果一致と速度向上閾値を機械判定できる | new / characterization | integration / benchmark | release構成の修正前は逐次0.172977秒、並列0.183842秒、0.940901倍。最終実装は逐次0.187793秒、並列0.139487秒、1.346305倍。測定責務が単一scriptに閉じており追加refactorなし |
+| refactor-skipped | `next_inference_batch()` と Rust 所有値へ変換後の `submit_inference()` で GIL を解放し、同じベンチが速度向上閾値を満たす | regression | PyO3 integration | nextだけは0.652646倍、submitだけは0.805555倍、両方では最終1.346305倍。両区間とも `Python::detach` を使い、追加refactorなし |
 | todo | 既存 Rust、Python、wheel consumer が公開 API と self-play protocol を維持する | regression | workspace / package | stub、データ・符号化版に差分がないことも確認する |
 
 ## 7. 設計メモ
@@ -73,14 +75,15 @@
 確認済みの事実:
 
 - `bindings/quartors-python/src/selfplay.rs` の `next_inference_batch()` は GIL を保持して Rust を呼ぶ。
+- `submit_inference()` も、NumPy 配列の変換後に探索木の展開と backup を GIL 保持下で実行する。
 - Arena の同名処理は `py.detach(...)` で Rust advance 中の GIL を解放する。
 - 規範文書は session の Rust 側 advance を GIL 解放対象としている。
 
 未検証仮説:
 
-- SelfPlay binding の GIL 保持が、独立 session を駆動する Python worker の直列化の主因である。修正前後の同一ベンチで検証する。
+- none。修正前、nextのみ、submitのみ、両方の比較により、独立 session の並列化には next と submit の両 Rust 区間の GIL 解放が必要だと確認した。
 
-ベンチは一様な NumPy logits/value を使い、各 worker 内で配列を行数ごとに再利用する。モデル推論時間やGPU batch統合を除外し、session protocol と Rust advance を中心に測る。OS のスケジューリングと共有CPUの影響は残るため、複数回の中央値を採用する。専用 benchmark runner がない現状では閾値を CI に固定しない。
+ベンチは一様な NumPy logits/value を使い、各 worker 内で配列を行数ごとに再利用する。モデル推論時間やGPU batch統合を除外し、session protocol と Rust advance/submit を中心に測る。OS のスケジューリングと共有CPUの影響は残るため、複数回の中央値を採用する。専用 benchmark runner がない現状では閾値を CI に固定しない。
 
 Tidy decision:
 
@@ -94,20 +97,22 @@ Tidy decision:
 | path | change | 内容 |
 |---|---|---|
 | `benches/python_selfplay_threads.py` | new | 独立 session の逐次・並列比較と閾値判定 |
-| `bindings/quartors-python/src/selfplay.rs` | modify | Rust advance 中の GIL 解放 |
+| `bindings/quartors-python/src/selfplay.rs` | modify | Rust advance と Rust submit 中の GIL 解放 |
 | `spec/wip/unit_017/SELFPLAY_SESSION_GIL_RELEASE.md` | new | 範囲、TDD、実測、検証記録 |
 
 ## 9. 検証
 
 | command | result | notes |
 |---|---|---|
-| `uv run python benches/python_selfplay_threads.py --workers 2 --games-per-worker 8 --concurrent-games 8 --simulations 800 --max-batch-size 8 --repeats 5 --min-speedup 1.20` | red | 修正前の5回中央値は逐次0.290177秒、並列0.304652秒、速度向上率0.952487倍。workerごとの局数、sample、推論回数・行数、勝敗は逐次・並列で一致し、閾値未達により終了コード1 |
+| `uv run maturin develop --release --locked` | passed | 修正前と各プローブ、最終実装を同じrelease profileで再構築した |
+| `uv run python benches/python_selfplay_threads.py --min-speedup 1.20` | red / passed | 修正前の5回中央値は逐次0.172977秒、並列0.183842秒、0.940901倍で終了コード1。最終実装は逐次0.187793秒、並列0.139487秒、1.346305倍で成功。各workerの局数、sample、推論回数・行数、最大32行、勝敗が逐次・並列で一致 |
+| same benchmark with one detached method at a time | red | nextだけは0.652646倍、submitだけは0.805555倍。片側だけの解放では直列化点が残り、1.20倍閾値を満たさない |
 | `cargo fmt --all -- --check` | not run | Rust formatting gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | 全 target/feature lint |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | Rust workspace 回帰 |
 | `cargo build --workspace --all-features --locked` | not run | workspace build |
 | `uv run ruff format --check .` / `uv run ruff check .` / `uv run ty check --no-progress` | not run | Python 静的 gate |
-| `uv run maturin develop --locked` | not run | native binding 再構築 |
+| `uv run maturin develop --locked` | passed | 対象PyO3 crate test後にdebug bindingを構築。性能値にはrelease構成を使用 |
 | `uv run python -m pytest tests/python` | not run | Python binding/package 回帰 |
 | `uv run maturin build --locked` | not run | wheel build |
 | `uv run python tests/python/verify_wheel.py` | not run | clean wheel consumer 回帰 |
