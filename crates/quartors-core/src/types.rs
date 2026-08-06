@@ -2,24 +2,39 @@
 
 use std::{error::Error, fmt};
 
-/// Number of actions in both the SELECT and PLACE phases.
-pub const ACTION_SIZE: usize = 16;
 /// Width and height of the square board.
 pub const BOARD_SIZE: usize = 4;
-/// Maximum number of SELECT and PLACE actions in one game.
-pub const MAX_PLIES: u8 = 32;
-/// Number of scalar values in observation version 1.
-pub const OBSERVATION_SIZE: usize = 10 * ACTION_SIZE;
+/// Number of cells and pieces in a game.
+pub const BOARD_CELLS: usize = BOARD_SIZE * BOARD_SIZE;
+/// Number of entries on each action axis, including the `none` entry.
+pub const ACTION_AXIS_SIZE: usize = BOARD_CELLS + 1;
+/// Axis index used when an action has no placement or no piece to give.
+pub const ACTION_NONE_INDEX: usize = BOARD_CELLS;
+/// Matrix shape of the compound action encoding.
+pub const ACTION_SHAPE: [usize; 2] = [ACTION_AXIS_SIZE, ACTION_AXIS_SIZE];
+/// Number of scalar entries in the compound action matrix.
+pub const ACTION_SIZE: usize = ACTION_AXIS_SIZE * ACTION_AXIS_SIZE;
+/// Number of valid action values; `(none, none)` is not an action.
+pub const VALID_ACTION_COUNT: usize = ACTION_SIZE - 1;
+/// Number of `u64` words required for the fixed legal-action bitset.
+pub const LEGAL_ACTION_WORDS: usize = ACTION_SIZE.div_ceil(u64::BITS as usize);
+/// Maximum number of compound actions in one game.
+pub const MAX_PLIES: u8 = 17;
+/// Number of planes in observation version 2.
+pub const OBSERVATION_PLANES: usize = 26;
+/// Number of scalar values in observation version 2.
+pub const OBSERVATION_SIZE: usize = OBSERVATION_PLANES * BOARD_CELLS;
 /// Current observation encoding version.
-pub const OBSERVATION_VERSION: u16 = 1;
+pub const OBSERVATION_VERSION: u16 = 2;
 /// Current action encoding version.
-pub const ACTION_ENCODING_VERSION: u16 = 1;
+pub const ACTION_ENCODING_VERSION: u16 = 2;
 /// Current internal state encoding version.
-pub const STATE_ENCODING_VERSION: u16 = 1;
-/// Byte length of an encoded state version 1.
+pub const STATE_ENCODING_VERSION: u16 = 2;
+/// Byte length of an encoded state version 2.
 pub const STATE_ENCODING_SIZE: usize = 24;
 /// Sentinel used for an empty board cell or absent selected piece internally.
 pub(crate) const EMPTY: u8 = u8::MAX;
+
 /// One of the two players.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
@@ -41,16 +56,6 @@ impl Player {
     }
 }
 
-/// The meaning of an action in a non-terminal state.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-#[repr(u8)]
-pub enum Phase {
-    /// Select a piece for the other player.
-    Select = 0,
-    /// Place the selected piece on the board.
-    Place = 1,
-}
-
 /// The outcome of a terminal game.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
@@ -61,6 +66,18 @@ pub enum Outcome {
     P0Win = 1,
     /// Player one won.
     P1Win = 2,
+}
+
+impl Outcome {
+    /// Return this outcome's zero-sum value for `player`.
+    #[must_use]
+    pub const fn value_for(self, player: Player) -> f32 {
+        match (self, player) {
+            (Self::Draw, _) => 0.0,
+            (Self::P0Win, Player::P0) | (Self::P1Win, Player::P1) => 1.0,
+            (Self::P0Win, Player::P1) | (Self::P1Win, Player::P0) => -1.0,
+        }
+    }
 }
 
 /// One of the eight symmetries of a square board.
@@ -98,18 +115,6 @@ impl BoardSymmetry {
             Self::FlipVertical => Self::FlipVertical,
             Self::FlipMainDiagonal => Self::FlipMainDiagonal,
             Self::FlipAntiDiagonal => Self::FlipAntiDiagonal,
-        }
-    }
-}
-
-impl Outcome {
-    /// Return this outcome's zero-sum value for `player`.
-    #[must_use]
-    pub const fn value_for(self, player: Player) -> f32 {
-        match (self, player) {
-            (Self::Draw, _) => 0.0,
-            (Self::P0Win, Player::P0) | (Self::P1Win, Player::P1) => 1.0,
-            (Self::P0Win, Player::P1) | (Self::P1Win, Player::P0) => -1.0,
         }
     }
 }
@@ -160,7 +165,7 @@ macro_rules! bounded_id {
             type Error = ValueOutOfRange;
 
             fn try_from(value: u8) -> Result<Self, Self::Error> {
-                if value < ACTION_SIZE as u8 {
+                if value < BOARD_CELLS as u8 {
                     Ok(Self(value))
                 } else {
                     Err(ValueOutOfRange { kind: $kind, value })
@@ -178,47 +183,205 @@ macro_rules! bounded_id {
 
 bounded_id!(Piece, "piece");
 bounded_id!(Position, "position");
-bounded_id!(Action, "action");
 
-/// A compact set of legal action IDs.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-#[repr(transparent)]
-pub struct LegalActions(pub(crate) u16);
+/// A compound Quarto action with its meaning carried by the variant.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Action {
+    /// Give the first piece before any placement has occurred.
+    GiveOnly(Piece),
+    /// Place the selected piece and end the game.
+    PlaceOnly(Position),
+    /// Place the selected piece and give the next piece to the other player.
+    PlaceAndGive {
+        /// Position at which to place the selected piece.
+        position: Position,
+        /// Piece the other player must place next.
+        give_piece: Piece,
+    },
+}
 
-impl LegalActions {
-    /// Construct a legal-action set from its 16-bit mask.
+impl Action {
+    /// Construct an initial give-only action.
     #[must_use]
-    pub const fn from_mask(mask: u16) -> Self {
-        Self(mask)
+    pub const fn give_only(piece: Piece) -> Self {
+        Self::GiveOnly(piece)
     }
 
-    /// Return the underlying action mask.
+    /// Construct a terminal placement action.
     #[must_use]
-    pub const fn mask(self) -> u16 {
+    pub const fn place_only(position: Position) -> Self {
+        Self::PlaceOnly(position)
+    }
+
+    /// Construct a non-terminal placement-and-give action.
+    #[must_use]
+    pub const fn place_and_give(position: Position, give_piece: Piece) -> Self {
+        Self::PlaceAndGive {
+            position,
+            give_piece,
+        }
+    }
+
+    /// Return the row-major index in the 17 by 17 action matrix.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::GiveOnly(piece) => ACTION_NONE_INDEX * ACTION_AXIS_SIZE + piece.id() as usize,
+            Self::PlaceOnly(position) => {
+                position.id() as usize * ACTION_AXIS_SIZE + ACTION_NONE_INDEX
+            }
+            Self::PlaceAndGive {
+                position,
+                give_piece,
+            } => position.id() as usize * ACTION_AXIS_SIZE + give_piece.id() as usize,
+        }
+    }
+
+    /// Decode a valid action matrix index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidActionIndex`] for an out-of-range index or the invalid
+    /// `(none, none)` entry.
+    pub fn from_index(index: usize) -> Result<Self, InvalidActionIndex> {
+        if index >= ACTION_SIZE {
+            return Err(InvalidActionIndex { index });
+        }
+        let place = index / ACTION_AXIS_SIZE;
+        let give = index % ACTION_AXIS_SIZE;
+        match (place, give) {
+            (ACTION_NONE_INDEX, ACTION_NONE_INDEX) => Err(InvalidActionIndex { index }),
+            (ACTION_NONE_INDEX, give) => Ok(Self::GiveOnly(Piece(give as u8))),
+            (place, ACTION_NONE_INDEX) => Ok(Self::PlaceOnly(Position(place as u8))),
+            (place, give) => Ok(Self::PlaceAndGive {
+                position: Position(place as u8),
+                give_piece: Piece(give as u8),
+            }),
+        }
+    }
+
+    /// Return the placement position, if this action places a piece.
+    #[must_use]
+    pub const fn position(self) -> Option<Position> {
+        match self {
+            Self::GiveOnly(_) => None,
+            Self::PlaceOnly(position) | Self::PlaceAndGive { position, .. } => Some(position),
+        }
+    }
+
+    /// Return the piece given by this action, if any.
+    #[must_use]
+    pub const fn give_piece(self) -> Option<Piece> {
+        match self {
+            Self::GiveOnly(piece)
+            | Self::PlaceAndGive {
+                give_piece: piece, ..
+            } => Some(piece),
+            Self::PlaceOnly(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GiveOnly(piece) => write!(formatter, "GiveOnly({})", piece.id()),
+            Self::PlaceOnly(position) => write!(formatter, "PlaceOnly({})", position.id()),
+            Self::PlaceAndGive {
+                position,
+                give_piece,
+            } => write!(
+                formatter,
+                "PlaceAndGive({}, {})",
+                position.id(),
+                give_piece.id()
+            ),
+        }
+    }
+}
+
+/// An action-matrix index that does not identify one of the 288 actions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidActionIndex {
+    index: usize,
+}
+
+impl InvalidActionIndex {
+    /// Return the rejected index.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.index
+    }
+}
+
+impl fmt::Display for InvalidActionIndex {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "action index {} does not identify a valid compound action",
+            self.index
+        )
+    }
+}
+
+impl Error for InvalidActionIndex {}
+
+impl TryFrom<usize> for Action {
+    type Error = InvalidActionIndex;
+
+    fn try_from(value: usize) -> Result<Self, Self::Error> {
+        Self::from_index(value)
+    }
+}
+
+/// A fixed-size set of legal compound actions.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[repr(transparent)]
+pub struct LegalActions(pub(crate) [u64; LEGAL_ACTION_WORDS]);
+
+impl LegalActions {
+    /// Return an empty legal-action set.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self([0; LEGAL_ACTION_WORDS])
+    }
+
+    pub(crate) fn insert(&mut self, action: Action) {
+        let index = action.index();
+        self.0[index / u64::BITS as usize] |= 1_u64 << (index % u64::BITS as usize);
+    }
+
+    /// Return the fixed words used by the bitset.
+    #[must_use]
+    pub const fn words(self) -> [u64; LEGAL_ACTION_WORDS] {
         self.0
     }
 
     /// Return the number of legal actions.
     #[must_use]
-    pub const fn len(self) -> usize {
-        self.0.count_ones() as usize
+    pub fn len(self) -> usize {
+        self.0.iter().map(|word| word.count_ones() as usize).sum()
     }
 
     /// Return whether there are no legal actions.
     #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
+    pub fn is_empty(self) -> bool {
+        self.0.iter().all(|word| *word == 0)
     }
 
     /// Return whether `action` belongs to this set.
     #[must_use]
     pub const fn contains(self, action: Action) -> bool {
-        self.0 & (1_u16 << action.id()) != 0
+        let index = action.index();
+        self.0[index / u64::BITS as usize] & (1_u64 << (index % u64::BITS as usize)) != 0
     }
 
-    /// Iterate over legal actions in ascending ID order without allocation.
+    /// Iterate over legal actions in ascending matrix-index order without allocation.
     pub const fn iter(self) -> LegalActionsIter {
-        LegalActionsIter(self.0)
+        LegalActionsIter {
+            words: self.0,
+            word_index: 0,
+        }
     }
 }
 
@@ -231,24 +394,38 @@ impl IntoIterator for LegalActions {
     }
 }
 
-/// An allocation-free iterator over a [`LegalActions`] bit mask.
+/// An allocation-free iterator over a [`LegalActions`] bitset.
 #[derive(Clone, Debug)]
-pub struct LegalActionsIter(u16);
+pub struct LegalActionsIter {
+    words: [u64; LEGAL_ACTION_WORDS],
+    word_index: usize,
+}
 
 impl Iterator for LegalActionsIter {
     type Item = Action;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.0 == 0 {
-            return None;
+        while self.word_index < LEGAL_ACTION_WORDS {
+            let word = &mut self.words[self.word_index];
+            if *word == 0 {
+                self.word_index += 1;
+                continue;
+            }
+            let bit = word.trailing_zeros() as usize;
+            *word &= *word - 1;
+            let index = self.word_index * u64::BITS as usize + bit;
+            if let Ok(action) = Action::from_index(index) {
+                return Some(action);
+            }
         }
-        let id = self.0.trailing_zeros() as u8;
-        self.0 &= self.0 - 1;
-        Some(Action(id))
+        None
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.0.count_ones() as usize;
+        let remaining = self.words[self.word_index.min(LEGAL_ACTION_WORDS)..]
+            .iter()
+            .map(|word| word.count_ones() as usize)
+            .sum();
         (remaining, Some(remaining))
     }
 }

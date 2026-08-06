@@ -73,10 +73,10 @@
 | status | item | type | layer | notes |
 |---|---|---|---|---|
 | todo | 規範文書とversion定数が複合Action・26-plane・dataset v2の同じ契約を示す | regression | docs / metadata | v1互換を現行契約として残さない |
-| todo | Action全288種がindexとvariantを往復し、`(16,16)`と範囲外を拒否する | new / edge | core unit | place/give軸とnone indexを固定する |
-| todo | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列とdrawを含む |
-| todo | 対称変換がPlace軸だけを変換し、状態・Action・逆変換が整合する | regression | core integration | Phase引数なし |
-| todo | 初期・GiveOnly後・PlaceAndGive後の26 planeを要素単位で符号化する | new / regression | core unit | 値域0/1、ObservationV2 `[f32;416]` |
+| refactor-skipped | Action全288種がindexとvariantを往復し、`(16,16)`と範囲外を拒否する | new / edge | core unit | redはAction enumとv2定数欠落のcompile failure。greenで全matrixを往復。Actionとbitsetの責務が分離済みのため追加refactorなし |
+| refactor-skipped | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列、4属性×2値、非勝利、draw、合法列propertyがgreen。追加refactorなし |
+| refactor-skipped | 対称変換がPlace軸だけを変換し、状態・Action・逆変換が整合する | regression | core integration | Phase引数を削除し、8変換でState往復・give軸不変・合法性を確認。追加refactorなし |
+| refactor-skipped | 初期・GiveOnly後・PlaceAndGive後の26 planeを要素単位で符号化する | new / regression | core unit | redはObservationV2 API欠落。greenで値域0/1、`[f32;416]`、StateV2 24 byteを確認。追加refactorなし |
 | todo | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | terminal leafを外部評価しない |
 | todo | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | 探索設定値は変更しない |
 | todo | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | 温度切替を複合plyで判定する |
@@ -122,6 +122,9 @@ Tidy decision:
 | command | result | notes |
 |---|---|---|
 | item別 Rust/Python test | not run | red/greenごとに追記する |
+| `cargo test -p quartors-core --test action_v2 --test observation_v2 --locked` | red / passed | redはv2定数、Action variant、ObservationV2欠落のcompile failure。実装後は全target gateへ統合 |
+| `cargo test -p quartors-core --all-targets --all-features --locked` | passed | unit/property/integration 25件成功、明示benchmark baseline 1件ignored、bench harness 5件成功 |
+| `cargo clippy -p quartors-core --all-targets --all-features --locked -- -D warnings` | passed | core全target warningなし |
 | `cargo fmt --all -- --check` | not run | final gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |
