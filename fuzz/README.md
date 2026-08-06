@@ -17,4 +17,4 @@ cargo +nightly fuzz run state_decode -- -runs=10000
 cargo +nightly fuzz run safe_actions -- -runs=10000
 ```
 
-Windows MSVC では LLVM sanitizer runtime が別途必要になる。通常の CI smoke は Ubuntu で実行し、Windows では同じ入力境界を `quartors-core` の property test でも検査する。
+Windows MSVC では LLVM sanitizer runtime が別途必要になる。`STATUS_DLL_NOT_FOUND (0xc0000135)` で終了した場合は、使用中のMSVC toolsetにある `Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll` のディレクトリを、fuzz実行プロセスのDLL探索パスへ追加する。DLLをリポジトリへ複製しない。通常のCI smokeはUbuntuで実行し、Windowsでは同じ入力境界を`quartors-core`のproperty testでも検査する。

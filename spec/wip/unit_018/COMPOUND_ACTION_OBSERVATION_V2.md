@@ -85,7 +85,7 @@
 | refactor-skipped | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | redは旧State APIによるcompile failureとv2 fixture欠落。greenで`QRTSQDS2`、32 byte header、1200 byte record、固定offset、reserved、checksum、truncated、v1拒否を確認。formatモジュール名とoffset定数が責務を表すため追加refactorなし |
 | refactor-done | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | redはPhase/旧observation APIによる13件のcompile failure。greenでAction値比較・hash・readonly property、全v2 shape/dtype/連続性/所有権、stub、top-level、Phase/phases不在を確認。3次元visitのpolicy正規化軸を両action軸へ整理 |
 | todo | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | package version 0.2.0 |
-| todo | v2 fuzz各10,000 runsと直列benchmarkを実行し、baselineとの差と測定対象を記録する | regression | fuzz / benchmark | 絶対値を合否閾値にしない |
+| refactor-done | v2 fuzz各10,000 runsと直列benchmarkを実行し、baselineとの差と測定対象を記録する | regression | fuzz / benchmark | 両fuzz targetがcrashなし。直列CriterionとPython batch propertyを`benches/baseline-0.2.0.md`へ保持。初回測定でchecked applyのO(分岐数)検証を検出し、対象Actionだけの直接検証へ変更して再測定。絶対値は合否閾値にしない |
 | todo | workspace/Python/Maturin/wheelの全gateとcrate依存境界が成功する | regression | workspace / package | 未実行は理由を残す |
 
 ## 7. 設計メモ
@@ -148,9 +148,9 @@ Tidy decision:
 | `uv run python -m pytest` | not run | final gate。sandbox外で実行する |
 | `uv run maturin build --locked` | not run | final gate |
 | `uv run python tests/python/verify_wheel.py` | not run | final wheel-only gate。sandbox外で実行する |
-| `cargo +nightly fuzz run state_decode -- -runs=10000` | not run | v2 target |
-| `cargo +nightly fuzz run safe_actions -- -runs=10000` | not run | v2 target |
-| core → search → selfplay → data benchmark | not run | 同一マシンで直列実行する |
+| `cargo +nightly fuzz run state_decode -- -runs=10000 -verbosity=0` | passed | 10,000 runs、crashなし。WindowsではVisual Studioの`clang_rt.asan_dynamic-x86_64.dll`所在を実行プロセスの探索パスへ追加。sandbox内停止の原因は製品コードではなく`STATUS_DLL_NOT_FOUND (0xc0000135)`と切り分けた |
+| `cargo +nightly fuzz run safe_actions -- -runs=10000 -verbosity=0` | passed | 10,000 runs、crashなし。同じASan runtime設定を使用 |
+| core → search → selfplay → data benchmark | passed | 4 Criterion targetを同一マシンで`--noplot`付き直列実行し、Python batch propertyも測定。環境、測定範囲、v1との差、refactor前後を`benches/baseline-0.2.0.md`へ記録 |
 
 ## 10. 先送り事項
 
