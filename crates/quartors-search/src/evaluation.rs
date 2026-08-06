@@ -34,7 +34,9 @@ impl Evaluation {
         if state.is_terminal() {
             return Err(EvaluationError::TerminalState { state_index });
         }
-        for (action, logit) in self.policy_logits.iter().enumerate() {
+        for action in state.legal_actions() {
+            let action = action.index();
+            let logit = self.policy_logits[action];
             if !logit.is_finite() {
                 return Err(EvaluationError::NonFinitePolicyLogit {
                     state_index,
@@ -262,7 +264,7 @@ impl Default for RolloutEvaluator {
     fn default() -> Self {
         Self {
             rollouts_per_leaf: 1,
-            rollout_limit: 32,
+            rollout_limit: quartors_core::MAX_PLIES,
             rng: ChaCha8Rng::seed_from_u64(0),
         }
     }
@@ -322,7 +324,7 @@ pub fn masked_softmax(
 
     let mut maximum = f32::NEG_INFINITY;
     for action in legal_actions {
-        let action = usize::from(action.id());
+        let action = action.index();
         let logit = logits[action];
         if !logit.is_finite() {
             return Err(EvaluationError::NonFinitePolicyLogit {
@@ -336,7 +338,7 @@ pub fn masked_softmax(
     let mut probabilities = [0.0; ACTION_SIZE];
     let mut total = 0.0;
     for action in legal_actions {
-        let action = usize::from(action.id());
+        let action = action.index();
         let weight = (logits[action] - maximum).exp();
         probabilities[action] = weight;
         total += weight;

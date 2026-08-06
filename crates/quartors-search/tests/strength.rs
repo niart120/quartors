@@ -1,4 +1,4 @@
-use quartors_core::{Action, Outcome, Player, State};
+use quartors_core::{Action, MAX_PLIES, Outcome, Player, State};
 use quartors_search::{Mcts, MctsConfig, RolloutEvaluator};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -20,7 +20,7 @@ fn random_action(state: State, rng: &mut ChaCha8Rng) -> Action {
 #[test]
 fn rollout_mcts_wins_more_fixed_seed_games_than_random() {
     let config = MctsConfig::new(96, 1.5, None).expect("valid search config");
-    let evaluator = RolloutEvaluator::new(2, 32).expect("valid rollout config");
+    let evaluator = RolloutEvaluator::new(2, MAX_PLIES).expect("valid rollout config");
     let mut mcts = Mcts::new(config, evaluator);
     let mut mcts_wins = 0;
     let mut random_wins = 0;

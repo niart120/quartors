@@ -1,32 +1,35 @@
 use criterion::{Criterion, criterion_group, criterion_main};
-use quartors_core::{Player, State};
+use quartors_core::{Action, MAX_PLIES, Piece, Player, Position, State};
 use quartors_search::{
     BatchEvaluator, Evaluation, Mcts, MctsConfig, RolloutEvaluator, UniformEvaluator,
 };
 
-fn selected_state() -> State {
+fn piece(id: u8) -> Piece {
+    Piece::try_from(id).unwrap()
+}
+
+fn position(id: u8) -> Position {
+    Position::try_from(id).unwrap()
+}
+
+fn maximum_branching_state() -> State {
     State::initial(Player::P0)
-        .apply(0_u8.try_into().expect("action"))
-        .expect("select")
+        .apply(Action::GiveOnly(piece(0)))
+        .unwrap()
 }
 
 fn one_action_state() -> State {
-    let pieces: [u8; 16] = [0, 6, 10, 1, 12, 2, 3, 13, 11, 4, 5, 14, 8, 15, 7, 9];
-    let mut state = State::initial(Player::P0);
-    for (position, piece) in pieces.iter().copied().enumerate() {
+    let pieces = [0, 6, 10, 1, 12, 2, 3, 13, 11, 4, 5, 14, 8, 15, 7, 9];
+    let mut state = State::initial(Player::P0)
+        .apply(Action::GiveOnly(piece(pieces[0])))
+        .unwrap();
+    for position_id in 0..15 {
         state = state
-            .apply(piece.try_into().expect("piece action"))
-            .expect("select");
-        if position < 15 {
-            state = state
-                .apply(
-                    u8::try_from(position)
-                        .expect("position")
-                        .try_into()
-                        .expect("action"),
-                )
-                .expect("place");
-        }
+            .apply(Action::PlaceAndGive {
+                position: position(position_id),
+                give_piece: piece(pieces[usize::from(position_id) + 1]),
+            })
+            .unwrap();
     }
     state
 }
@@ -75,8 +78,8 @@ fn search_benchmarks(criterion: &mut Criterion) {
 
     let mut branching = criterion.benchmark_group("branching_factor");
     for (name, state) in [
-        ("sixteen", State::initial(Player::P0)),
-        ("fifteen", selected_state()),
+        ("sixteen_initial", State::initial(Player::P0)),
+        ("two_hundred_forty", maximum_branching_state()),
         ("one", one_action_state()),
     ] {
         branching.bench_function(name, |bencher| {
@@ -95,7 +98,7 @@ fn search_benchmarks(criterion: &mut Criterion) {
 
     criterion.bench_function("rollout_evaluator_32_leaf_rollouts", |bencher| {
         let state = State::initial(Player::P0);
-        let mut evaluator = RolloutEvaluator::new(32, 32).expect("rollout config");
+        let mut evaluator = RolloutEvaluator::new(32, MAX_PLIES).expect("rollout config");
         let mut output = [Evaluation::uniform()];
         let mut next_seed = 0;
         bencher.iter(|| {

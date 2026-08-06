@@ -1,8 +1,39 @@
-use quartors_core::{ACTION_SIZE, Player, State};
+use quartors_core::{ACTION_SIZE, Action, Piece, Player, Position, State};
 use quartors_search::{
     BatchEvaluator, ConfigError, Evaluation, EvaluationError, MctsConfig, UniformEvaluator,
     masked_softmax,
 };
+
+fn piece(id: u8) -> Piece {
+    Piece::try_from(id).unwrap()
+}
+
+fn position(id: u8) -> Position {
+    Position::try_from(id).unwrap()
+}
+
+fn terminal_state() -> State {
+    State::initial(Player::P0)
+        .apply(Action::GiveOnly(piece(0)))
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(0),
+            give_piece: piece(3),
+        })
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(1),
+            give_piece: piece(5),
+        })
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(2),
+            give_piece: piece(6),
+        })
+        .unwrap()
+        .apply(Action::PlaceOnly(position(3)))
+        .unwrap()
+}
 
 #[test]
 fn config_accepts_valid_values_and_rejects_each_invalid_boundary() {
@@ -30,17 +61,24 @@ fn config_accepts_valid_values_and_rejects_each_invalid_boundary() {
 }
 
 #[test]
-fn evaluation_validation_reports_the_invalid_field() {
+fn evaluation_validation_checks_only_legal_policy_logits_and_all_values() {
     let state = State::initial(Player::P0);
+    let legal_index = Action::GiveOnly(piece(3)).index();
     let mut invalid_policy = Evaluation::uniform();
-    invalid_policy.policy_logits[3] = f32::NAN;
+    invalid_policy.policy_logits[legal_index] = f32::NAN;
     assert_eq!(
         invalid_policy.validate_for(&state, 2),
         Err(EvaluationError::NonFinitePolicyLogit {
             state_index: 2,
-            action: 3,
+            action: legal_index,
         })
     );
+
+    let mut ignored_non_legal = Evaluation::uniform();
+    ignored_non_legal.policy_logits[ACTION_SIZE - 1] = f32::NAN;
+    ignored_non_legal
+        .validate_for(&state, 0)
+        .expect("invalid slot is masked");
 
     let invalid_value = Evaluation {
         policy_logits: [0.0; ACTION_SIZE],
@@ -54,36 +92,35 @@ fn evaluation_validation_reports_the_invalid_field() {
 
 #[test]
 fn masked_softmax_normalizes_only_legal_actions_and_stays_finite() {
-    let state = State::initial(Player::P0);
-    let probabilities =
-        masked_softmax(&[f32::MAX; ACTION_SIZE], state.legal_actions()).expect("valid logits");
+    let initial = State::initial(Player::P0);
+    let mut logits = [f32::NAN; ACTION_SIZE];
+    for action in initial.legal_actions() {
+        logits[action.index()] = f32::MAX;
+    }
+    let probabilities = masked_softmax(&logits, initial.legal_actions()).expect("valid logits");
 
     assert!(probabilities.iter().all(|value| value.is_finite()));
     assert!((probabilities.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-
-    let state = state
-        .apply(0_u8.try_into().expect("action"))
-        .expect("select");
-    let state = state
-        .apply(0_u8.try_into().expect("action"))
-        .expect("place");
-    let probabilities =
-        masked_softmax(&[0.0; ACTION_SIZE], state.legal_actions()).expect("valid logits");
-    assert_eq!(probabilities[0], 0.0);
-    for probability in &probabilities[1..] {
-        assert!((*probability - (1.0 / 15.0)).abs() < 1e-6);
+    for (index, probability) in probabilities.iter().copied().enumerate() {
+        if initial.action_mask()[index] {
+            assert!((probability - 1.0 / 16.0).abs() < 1e-6);
+        } else {
+            assert_eq!(probability, 0.0);
+        }
     }
 }
 
 #[test]
 fn masked_softmax_rejects_non_finite_legal_logits() {
+    let state = State::initial(Player::P0);
+    let action = Action::GiveOnly(piece(7));
     let mut logits = [0.0; ACTION_SIZE];
-    logits[7] = f32::INFINITY;
+    logits[action.index()] = f32::INFINITY;
     assert_eq!(
-        masked_softmax(&logits, State::initial(Player::P0).legal_actions()),
+        masked_softmax(&logits, state.legal_actions()),
         Err(EvaluationError::NonFinitePolicyLogit {
             state_index: 0,
-            action: 7,
+            action: action.index(),
         })
     );
 }
@@ -91,10 +128,8 @@ fn masked_softmax_rejects_non_finite_legal_logits() {
 #[test]
 fn uniform_evaluator_returns_zero_value_and_uniform_legal_priors() {
     let initial = State::initial(Player::P0);
-    let after_select = initial
-        .apply(0_u8.try_into().expect("action"))
-        .expect("select");
-    let states = [initial, after_select];
+    let maximum_branching = initial.apply(Action::GiveOnly(piece(0))).unwrap();
+    let states = [initial, maximum_branching];
     let mut outputs = [Evaluation::uniform(); 2];
 
     UniformEvaluator
@@ -105,13 +140,12 @@ fn uniform_evaluator_returns_zero_value_and_uniform_legal_priors() {
         assert_eq!(evaluation.value_for_actor, 0.0);
         let probabilities = masked_softmax(&evaluation.policy_logits, state.legal_actions())
             .expect("valid uniform logits");
-        let legal_count = u8::try_from(state.legal_actions().len()).expect("at most 16 actions");
-        let expected = 1.0 / f32::from(legal_count);
-        for (action, probability) in probabilities.iter().enumerate() {
-            if state.action_mask()[action] {
-                assert!((*probability - expected).abs() < 1e-6);
+        let expected = 1.0 / state.legal_actions().len() as f32;
+        for (index, probability) in probabilities.iter().copied().enumerate() {
+            if state.action_mask()[index] {
+                assert!((probability - expected).abs() < 1e-6);
             } else {
-                assert_eq!(*probability, 0.0);
+                assert_eq!(probability, 0.0);
             }
         }
     }
@@ -129,16 +163,9 @@ fn evaluator_rejects_output_length_mismatch_and_terminal_states() {
         })
     );
 
-    let mut state = initial;
-    for raw_action in [0, 4, 1, 5, 2, 6, 3, 7] {
-        state = state
-            .apply(raw_action.try_into().expect("action"))
-            .expect("scripted terminal game");
-    }
-    assert!(state.is_terminal());
     let mut output = [Evaluation::uniform()];
     assert_eq!(
-        UniformEvaluator.evaluate_batch(&[state], &mut output),
+        UniformEvaluator.evaluate_batch(&[terminal_state()], &mut output),
         Err(EvaluationError::TerminalState { state_index: 0 })
     );
 }

@@ -42,7 +42,7 @@ pub enum SearchAdvance {
     /// Evaluation must be submitted before another advance.
     EvaluationRequired(LeafRequest),
     /// All configured simulations completed.
-    Complete(SearchResult),
+    Complete(Box<SearchResult>),
 }
 
 /// Invalid operation or data at the cooperative search boundary.
@@ -224,10 +224,10 @@ impl SearchMachine {
 
         loop {
             if self.simulations_done == self.config.simulations() {
-                return Ok(SearchAdvance::Complete(build_result(
+                return Ok(SearchAdvance::Complete(Box::new(build_result(
                     &self.arena,
                     self.simulations_done,
-                )));
+                ))));
             }
             let mut path = [0; MAX_PLIES as usize + 1];
             let mut path_len = 1;

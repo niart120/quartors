@@ -61,7 +61,7 @@ pub(crate) fn expand_node_with_priors(
             child_state,
             child_perspective,
             Some(action),
-            probabilities[usize::from(action.id())],
+            probabilities[action.index()],
         ));
     }
     let node = &mut arena[node_index];
@@ -168,7 +168,7 @@ pub(crate) fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
     let mut visit_counts = [0; ACTION_SIZE];
     for child in &arena[root.first_child..root.first_child + usize::from(root.child_count)] {
         if let Some(action) = child.action_from_parent {
-            visit_counts[usize::from(action.id())] = child.visit_count;
+            visit_counts[action.index()] = child.visit_count;
         }
     }
     let mut policy = [0.0; ACTION_SIZE];
@@ -186,12 +186,16 @@ pub(crate) fn build_result(arena: &[Node], simulations: u32) -> SearchResult {
 
 #[cfg(test)]
 mod tests {
-    use quartors_core::{Action, Player, State};
+    use quartors_core::{Action, Piece, Player, Position, State};
 
     use super::{Node, backup, value_for_perspective};
 
-    fn action(raw: u8) -> Action {
-        raw.try_into().expect("action ID in range")
+    fn piece(raw: u8) -> Piece {
+        Piece::try_from(raw).expect("piece ID in range")
+    }
+
+    fn position(raw: u8) -> Position {
+        Position::try_from(raw).expect("position ID in range")
     }
 
     #[test]
@@ -201,32 +205,25 @@ mod tests {
     }
 
     #[test]
-    fn select_to_place_backup_flips_sign_in_an_artificial_tree() {
+    fn every_non_terminal_compound_edge_flips_sign_in_an_artificial_tree() {
         let root_state = State::initial(Player::P0);
-        let child_state = root_state.apply(action(0)).expect("select");
+        let first_action = Action::GiveOnly(piece(0));
+        let child_state = root_state.apply(first_action).expect("give");
+        let second_action = Action::PlaceAndGive {
+            position: position(0),
+            give_piece: piece(1),
+        };
+        let grandchild_state = child_state.apply(second_action).expect("place and give");
         let mut arena = [
             Node::new(root_state, Player::P0, None, 1.0),
-            Node::new(child_state, Player::P1, Some(action(0)), 1.0),
+            Node::new(child_state, Player::P1, Some(first_action), 1.0),
+            Node::new(grandchild_state, Player::P0, Some(second_action), 1.0),
         ];
 
-        backup(&mut arena, &[0, 1], 1.0, Player::P1);
+        backup(&mut arena, &[0, 1, 2], 1.0, Player::P0);
 
-        assert_eq!(arena[1].mean_value(), 1.0);
-        assert_eq!(arena[0].mean_value(), -1.0);
-    }
-
-    #[test]
-    fn place_to_select_backup_preserves_sign_in_an_artificial_tree() {
-        let root_state = State::initial(Player::P0).apply(action(0)).expect("select");
-        let child_state = root_state.apply(action(0)).expect("place");
-        let mut arena = [
-            Node::new(root_state, Player::P1, None, 1.0),
-            Node::new(child_state, Player::P1, Some(action(0)), 1.0),
-        ];
-
-        backup(&mut arena, &[0, 1], 1.0, Player::P1);
-
-        assert_eq!(arena[1].mean_value(), 1.0);
+        assert_eq!(arena[2].mean_value(), 1.0);
+        assert_eq!(arena[1].mean_value(), -1.0);
         assert_eq!(arena[0].mean_value(), 1.0);
     }
 }

@@ -1,15 +1,20 @@
-use quartors_core::{Player, State};
+use quartors_core::{ACTION_SIZE, Action, Piece, Player, Position, State};
 use quartors_search::{
     ActionSelectionError, Mcts, MctsConfig, RootNoise, RootNoiseError, UniformEvaluator,
 };
 
 #[test]
 fn policy_is_normalized_and_temperature_zero_selects_a_maximum_visit_action() {
+    let piece = |id| Piece::try_from(id).unwrap();
+    let position = |id| Position::try_from(id).unwrap();
     let state = State::initial(Player::P0)
-        .apply(0_u8.try_into().expect("action"))
-        .expect("select")
-        .apply(0_u8.try_into().expect("action"))
-        .expect("place");
+        .apply(Action::GiveOnly(piece(0)))
+        .expect("give")
+        .apply(Action::PlaceAndGive {
+            position: position(0),
+            give_piece: piece(1),
+        })
+        .expect("place and give");
     let mut mcts = Mcts::new(
         MctsConfig::new(64, 1.5, None).expect("valid config"),
         UniformEvaluator,
@@ -17,7 +22,7 @@ fn policy_is_normalized_and_temperature_zero_selects_a_maximum_visit_action() {
     let result = mcts.search(state, 42).expect("search succeeds");
 
     assert!((result.policy().iter().sum::<f32>() - 1.0).abs() < 1e-6);
-    assert_eq!(result.policy()[0], 0.0);
+    assert_eq!(result.policy()[ACTION_SIZE - 1], 0.0);
     let selected = result
         .select_action(0.0, 91)
         .expect("valid deterministic selection");
@@ -27,7 +32,7 @@ fn policy_is_normalized_and_temperature_zero_selects_a_maximum_visit_action() {
         .copied()
         .max()
         .expect("actions");
-    assert_eq!(result.visit_counts()[usize::from(selected.id())], maximum);
+    assert_eq!(result.visit_counts()[selected.index()], maximum);
     assert_eq!(result.select_action(0.0, 91), Ok(selected));
 }
 
@@ -48,7 +53,7 @@ fn positive_temperature_sampling_is_seeded_and_never_selects_zero_visits() {
         .select_action(0.75, 1234)
         .expect("temperature selection");
     assert_eq!(first, second);
-    assert!(result.visit_counts()[usize::from(first.id())] > 0);
+    assert!(result.visit_counts()[first.index()] > 0);
 }
 
 #[test]
@@ -65,7 +70,7 @@ fn smallest_positive_temperature_selects_a_visited_action() {
         .select_action(f32::from_bits(1), 23)
         .expect("minimum positive temperature selection");
 
-    assert!(result.visit_counts()[usize::from(selected.id())] > 0);
+    assert!(result.visit_counts()[selected.index()] > 0);
 }
 
 #[test]
@@ -90,7 +95,7 @@ fn smallest_positive_temperature_selects_only_visited_actions() {
         .select_action(f32::from_bits(1), 31)
         .expect("minimum positive temperature selection");
 
-    assert!(result.visit_counts()[usize::from(selected.id())] > 0);
+    assert!(result.visit_counts()[selected.index()] > 0);
 }
 
 #[test]

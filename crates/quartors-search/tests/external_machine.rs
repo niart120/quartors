@@ -1,4 +1,4 @@
-use quartors_core::{Player, State};
+use quartors_core::{ACTION_SIZE, Player, State};
 use quartors_search::{
     Evaluation, EvaluationError, Mcts, MctsConfig, SearchAdvance, SearchMachine,
     SearchMachineError, UniformEvaluator,
@@ -19,7 +19,7 @@ fn run_uniform_machine(seed: u64) -> quartors_search::SearchResult {
                     .submit_evaluations(request.request_id(), &[Evaluation::uniform()])
                     .expect("valid evaluation");
             }
-            SearchAdvance::Complete(result) => return result,
+            SearchAdvance::Complete(result) => return *result,
         }
     }
 }
@@ -120,19 +120,20 @@ fn invalid_evaluation_does_not_advance_the_machine() {
         SearchAdvance::Complete(_) => panic!("search cannot complete without root evaluation"),
     };
     let mut invalid = Evaluation::uniform();
-    invalid.policy_logits[5] = f32::NAN;
+    let invalid_action = request.state().legal_actions().into_iter().next().unwrap();
+    invalid.policy_logits[invalid_action.index()] = f32::NAN;
 
     assert_eq!(
         machine.submit_evaluations(request.request_id(), &[invalid]),
         Err(SearchMachineError::InvalidEvaluation(
             EvaluationError::NonFinitePolicyLogit {
                 state_index: 0,
-                action: 5,
+                action: invalid_action.index(),
             }
         ))
     );
     let invalid_value = Evaluation {
-        policy_logits: [0.0; 16],
+        policy_logits: [0.0; ACTION_SIZE],
         value_for_actor: f32::INFINITY,
     };
     assert_eq!(
@@ -142,7 +143,7 @@ fn invalid_evaluation_does_not_advance_the_machine() {
         ))
     );
     let out_of_range = Evaluation {
-        policy_logits: [0.0; 16],
+        policy_logits: [0.0; ACTION_SIZE],
         value_for_actor: 1.01,
     };
     assert_eq!(
@@ -165,10 +166,13 @@ fn invalid_evaluation_does_not_advance_the_machine() {
 #[test]
 fn terminal_root_is_rejected_without_a_request() {
     let mut terminal = State::initial(Player::P0);
-    for raw_action in [0, 4, 1, 5, 2, 6, 3, 7] {
-        terminal = terminal
-            .apply(raw_action.try_into().expect("action"))
-            .expect("scripted terminal game");
+    while !terminal.is_terminal() {
+        let action = terminal
+            .legal_actions()
+            .into_iter()
+            .next()
+            .expect("non-terminal state has an action");
+        terminal = terminal.apply(action).expect("legal action");
     }
     assert!(matches!(
         SearchMachine::new(terminal, MctsConfig::default(), 4),

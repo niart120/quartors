@@ -77,8 +77,8 @@
 | refactor-skipped | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列、4属性×2値、非勝利、draw、合法列propertyがgreen。追加refactorなし |
 | refactor-skipped | 対称変換がPlace軸だけを変換し、状態・Action・逆変換が整合する | regression | core integration | Phase引数を削除し、8変換でState往復・give軸不変・合法性を確認。追加refactorなし |
 | refactor-skipped | 初期・GiveOnly後・PlaceAndGive後の26 planeを要素単位で符号化する | new / regression | core unit | redはObservationV2 API欠落。greenで値域0/1、`[f32;416]`、StateV2 24 byteを確認。追加refactorなし |
-| todo | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | terminal leafを外部評価しない |
-| todo | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | 探索設定値は変更しない |
+| refactor-done | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | redは旧Action `.id()` のcompile failure。greenでterminal非送信、即時勝利、240子、visit合計を確認。green後に巨大enumを避けるため完了時のSearchResultだけをBox化 |
+| refactor-skipped | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | legal logitsだけを検証しinvalid slotをmask。最大分岐のrequired nodes=241、seed再現、root noise、温度を確認。探索設定値は不変、追加refactorなし |
 | todo | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | 温度切替を複合plyで判定する |
 | todo | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | outstanding batchは1個 |
 | todo | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | root noiseなし、温度0 |
@@ -125,6 +125,8 @@ Tidy decision:
 | `cargo test -p quartors-core --test action_v2 --test observation_v2 --locked` | red / passed | redはv2定数、Action variant、ObservationV2欠落のcompile failure。実装後は全target gateへ統合 |
 | `cargo test -p quartors-core --all-targets --all-features --locked` | passed | unit/property/integration 25件成功、明示benchmark baseline 1件ignored、bench harness 5件成功 |
 | `cargo clippy -p quartors-core --all-targets --all-features --locked -- -D warnings` | passed | core全target warningなし |
+| `cargo test -p quartors-search --all-targets --all-features --locked` | red / passed | redは旧Action APIによる10件のcompile error。greenはunit/integration 36件と固定seed強さ回帰、bench harness成功 |
+| `cargo clippy -p quartors-search --all-targets --all-features --locked -- -D warnings` | passed | SearchResult Box化後、全target warningなし |
 | `cargo fmt --all -- --check` | not run | final gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |
