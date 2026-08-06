@@ -1,3 +1,4 @@
+use quartors_core::{Action, MAX_PLIES};
 use quartors_data::TrainingSample;
 use quartors_search::{MctsConfig, RolloutEvaluator, UniformEvaluator};
 use quartors_selfplay::{SelfPlayConfig, run_blocking};
@@ -26,8 +27,9 @@ fn assert_sample_contract(sample: &TrainingSample) {
             .visit_counts()
             .iter()
             .enumerate()
-            .all(|(action, &count)| count == 0
-                || sample.state().legal_mask_bits() & (1_u16 << action) != 0)
+            .all(|(index, &count)| count == 0
+                || Action::from_index(index)
+                    .is_ok_and(|action| sample.state().legal_actions().contains(action)))
     );
     assert_eq!(
         sample.value_target(),
@@ -49,7 +51,18 @@ fn uniform_runner_completes_games_reproducibly_with_stable_ids() {
         4
     );
     assert_eq!(first.summary().samples_generated(), first.samples().len());
-    assert!((1.0..=32.0).contains(&first.summary().average_plies()));
+    assert!((1.0..=f32::from(MAX_PLIES)).contains(&first.summary().average_plies()));
+    assert!(
+        first
+            .samples()
+            .iter()
+            .fold(std::collections::BTreeMap::new(), |mut counts, sample| {
+                *counts.entry(sample.game_id()).or_insert(0_usize) += 1;
+                counts
+            })
+            .values()
+            .all(|count| *count <= usize::from(MAX_PLIES))
+    );
     assert_eq!(
         first
             .samples()
@@ -66,7 +79,7 @@ fn uniform_runner_completes_games_reproducibly_with_stable_ids() {
 
 #[test]
 fn rollout_runner_completes_with_the_same_sample_contract() {
-    let evaluator = RolloutEvaluator::new(1, 32).unwrap();
+    let evaluator = RolloutEvaluator::new(1, MAX_PLIES).unwrap();
     let output = run_blocking(config(1, 1), evaluator).unwrap();
 
     assert_eq!(output.summary().games_completed(), 1);

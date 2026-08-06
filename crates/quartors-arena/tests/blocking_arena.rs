@@ -1,4 +1,5 @@
 use quartors_arena::{AgentSpec, ArenaConfig, ArenaError, run_arena};
+use quartors_core::MAX_PLIES;
 use quartors_search::MctsConfig;
 
 #[test]
@@ -22,7 +23,7 @@ fn random_agents_finish_and_report_consistent_role_statistics() {
         first.agent_b_as_p0_wins() + first.agent_b_as_p1_wins(),
         first.agent_b_wins()
     );
-    assert!((7.0..=32.0).contains(&first.average_plies()));
+    assert!((1.0..=f64::from(MAX_PLIES)).contains(&first.average_plies()));
 }
 
 #[test]

@@ -79,9 +79,9 @@
 | refactor-skipped | 初期・GiveOnly後・PlaceAndGive後の26 planeを要素単位で符号化する | new / regression | core unit | redはObservationV2 API欠落。greenで値域0/1、`[f32;416]`、StateV2 24 byteを確認。追加refactorなし |
 | refactor-done | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | redは旧Action `.id()` のcompile failure。greenでterminal非送信、即時勝利、240子、visit合計を確認。green後に巨大enumを避けるため完了時のSearchResultだけをBox化 |
 | refactor-skipped | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | legal logitsだけを検証しinvalid slotをmask。最大分岐のrequired nodes=241、seed再現、root noise、温度を確認。探索設定値は不変、追加refactorなし |
-| todo | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | 温度切替を複合plyで判定する |
-| todo | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | outstanding batchは1個 |
-| todo | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | root noiseなし、温度0 |
+| refactor-skipped | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | redは16要素trajectoryの型不一致。greenで複合plyによる温度切替、gameごとのsample上限17、固定seed、model version、17件単位のbuffer予約を確認。追加refactorなし |
+| in-progress | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | Rustで合法logitのNaN/Inf、value範囲、batch ID/count、二重submit、outstanding 1個、FAILEDを確認。NumPy shape拒否はPython境界で継続 |
+| refactor-skipped | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | redは旧Action IDとboxed SearchResultの型不一致。greenでrandom/rollout/external、役割交換、model slot混在、seed再現を確認。root noiseなし・温度0を維持し追加refactorなし |
 | refactor-skipped | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | redは旧State APIによるcompile failureとv2 fixture欠落。greenで`QRTSQDS2`、32 byte header、1200 byte record、固定offset、reserved、checksum、truncated、v1拒否を確認。formatモジュール名とoffset定数が責務を表すため追加refactorなし |
 | todo | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | `Phase`と`phases`は公開しない |
 | todo | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | package version 0.2.0 |
@@ -129,6 +129,9 @@ Tidy decision:
 | `cargo clippy -p quartors-search --all-targets --all-features --locked -- -D warnings` | passed | SearchResult Box化後、全target warningなし |
 | `cargo test -p quartors-data --all-targets --all-features --locked` | red / passed | redは旧State APIのcompile failure、次に未生成v2 fixtureのみ失敗。generator実行後はunit/integration 19件、v1拒否、v2 golden、bench harness成功 |
 | `cargo clippy -p quartors-data --all-targets --all-features --locked -- -D warnings` | passed | data全target warningなし |
+| `cargo test -p quartors-selfplay -p quartors-arena --all-targets --all-features --locked` | red / passed | redは16要素trajectory、旧Action ID、boxed resultのcompile failure。greenはSelf-play 11件、Arena 9件、selfplay bench harness成功 |
+| `cargo clippy -p quartors-selfplay --all-targets --all-features --locked -- -D warnings` | passed | selfplay全target warningなし |
+| `cargo clippy -p quartors-arena --all-targets --all-features --locked -- -D warnings` | passed | arena全target warningなし |
 | `cargo fmt --all -- --check` | not run | final gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |

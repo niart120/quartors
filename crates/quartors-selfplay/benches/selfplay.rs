@@ -1,4 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
+use quartors_core::MAX_PLIES;
 use quartors_search::{Evaluation, MctsConfig, UniformEvaluator};
 use quartors_selfplay::{SelfPlayConfig, SelfPlaySession, run_blocking};
 
@@ -10,7 +11,10 @@ fn config(games: u64, concurrent_games: usize) -> SelfPlayConfig {
     )
     .expect("self-play config")
     .with_seed(2026)
-    .with_max_buffered_samples(usize::max(65_536, concurrent_games * 32))
+    .with_max_buffered_samples(usize::max(
+        65_536,
+        concurrent_games * usize::from(MAX_PLIES),
+    ))
     .expect("sample buffer")
 }
 
