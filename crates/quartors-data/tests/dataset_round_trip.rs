@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf, process};
 
-use quartors_core::{Action, Outcome, Player, State};
+use quartors_core::{ACTION_SIZE, Action, Outcome, Piece, Player, Position, State};
 use quartors_data::{Dataset, DatasetError, DatasetWriter, TrainingSample};
 
 fn temp_path(name: &str) -> PathBuf {
@@ -12,11 +12,14 @@ fn temp_path(name: &str) -> PathBuf {
 }
 
 fn sample(index: u64) -> TrainingSample {
+    let selected = Piece::try_from((index % 16) as u8).unwrap();
     let state = State::initial(Player::P0)
-        .apply(Action::try_from((index % 16) as u8).unwrap())
+        .apply(Action::give_only(selected))
         .unwrap();
-    let mut visits = [0; 16];
-    visits[((index + 1) % 16) as usize] = index as u32 + 1;
+    let give_piece = Piece::try_from(((index + 1) % 16) as u8).unwrap();
+    let position = Position::try_from((index % 16) as u8).unwrap();
+    let mut visits = [0; ACTION_SIZE];
+    visits[Action::place_and_give(position, give_piece).index()] = index as u32 + 1;
     TrainingSample::new(state, visits, index, 100 + index, Outcome::P0Win).unwrap()
 }
 

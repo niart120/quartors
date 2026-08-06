@@ -4,7 +4,7 @@ use std::{
     process,
 };
 
-use quartors_core::{Action, Outcome, Player, State};
+use quartors_core::{ACTION_SIZE, Action, Outcome, Piece, Player, Position, State};
 use quartors_data::{Dataset, DatasetError, DatasetWriter, TrainingSample};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -20,12 +20,16 @@ fn temp_path(name: &str) -> PathBuf {
 fn create_dataset(name: &str) -> PathBuf {
     let path = temp_path(name);
     let state = State::initial(Player::P0)
-        .apply(Action::try_from(3).unwrap())
+        .apply(Action::give_only(Piece::try_from(3).unwrap()))
         .unwrap()
-        .apply(Action::try_from(3).unwrap())
+        .apply(Action::place_and_give(
+            Position::try_from(3).unwrap(),
+            Piece::try_from(4).unwrap(),
+        ))
         .unwrap();
-    let mut visits = [0; 16];
-    visits[0] = 5;
+    let mut visits = [0; ACTION_SIZE];
+    visits[Action::place_and_give(Position::try_from(0).unwrap(), Piece::try_from(0).unwrap())
+        .index()] = 5;
     let sample = TrainingSample::new(state, visits, 8, 13, Outcome::P1Win).unwrap();
     let mut writer = DatasetWriter::create(&path, 1, Value::Null).unwrap();
     writer.append(sample).unwrap();
@@ -119,7 +123,7 @@ fn deep_validation_detects_manifest_game_count_mismatch() {
 fn opening_distinguishes_unknown_version_and_incomplete_manifest() {
     let unknown = create_dataset("unknown-version");
     let mut value = manifest(&unknown);
-    value["dataset_format_version"] = 2.into();
+    value["dataset_format_version"] = 3.into();
     write_manifest(&unknown, &value);
     assert!(matches!(
         Dataset::open(&unknown),
@@ -143,7 +147,8 @@ fn deep_validation_rejects_illegal_visits_even_with_matching_checksum() {
     let path = create_dataset("illegal-visits");
     let shard = path.join("shards/000000.qds");
     let mut bytes = fs::read(&shard).unwrap();
-    let illegal_action = 3_usize;
+    let illegal_action =
+        Action::place_and_give(Position::try_from(3).unwrap(), Piece::try_from(0).unwrap()).index();
     let offset = 32 + 24 + illegal_action * 4;
     bytes[offset..offset + 4].copy_from_slice(&1_u32.to_le_bytes());
     fs::write(&shard, &bytes).unwrap();
@@ -164,16 +169,31 @@ fn deep_validation_rejects_illegal_visits_even_with_matching_checksum() {
 #[test]
 fn batch_read_rejects_decodable_terminal_sample_instead_of_exposing_it() {
     let path = create_dataset("terminal-sample");
-    let terminal = [0, 0, 1, 1, 2, 2, 3, 3]
-        .into_iter()
-        .fold(State::initial(Player::P0), |state, action| {
-            state.apply(Action::try_from(action).unwrap()).unwrap()
-        });
+    let terminal = State::initial(Player::P0)
+        .apply(Action::give_only(Piece::try_from(0).unwrap()))
+        .unwrap()
+        .apply(Action::place_and_give(
+            Position::try_from(0).unwrap(),
+            Piece::try_from(3).unwrap(),
+        ))
+        .unwrap()
+        .apply(Action::place_and_give(
+            Position::try_from(1).unwrap(),
+            Piece::try_from(5).unwrap(),
+        ))
+        .unwrap()
+        .apply(Action::place_and_give(
+            Position::try_from(2).unwrap(),
+            Piece::try_from(6).unwrap(),
+        ))
+        .unwrap()
+        .apply(Action::place_only(Position::try_from(3).unwrap()))
+        .unwrap();
     assert!(terminal.is_terminal());
 
     let shard = path.join("shards/000000.qds");
     let mut bytes = fs::read(&shard).unwrap();
-    bytes[32..56].copy_from_slice(&terminal.encode_v1());
+    bytes[32..56].copy_from_slice(&terminal.encode_v2());
     fs::write(&shard, &bytes).unwrap();
     let mut value = manifest(&path);
     value["shards"][0]["sha256"] = format!("{:x}", Sha256::digest(&bytes)).into();

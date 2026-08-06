@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::{
     TrainingSample,
-    format_v1::{DATASET_FORMAT_VERSION, HEADER_SIZE, RECORD_SIZE, encode_header, encode_record},
+    format_v2::{DATASET_FORMAT_VERSION, HEADER_SIZE, RECORD_SIZE, encode_header, encode_record},
 };
 
 use super::{

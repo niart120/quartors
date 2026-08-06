@@ -82,7 +82,7 @@
 | todo | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | 温度切替を複合plyで判定する |
 | todo | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | outstanding batchは1個 |
 | todo | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | root noiseなし、温度0 |
-| todo | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | 破損、reserved、truncatedも検出する |
+| refactor-skipped | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | redは旧State APIによるcompile failureとv2 fixture欠落。greenで`QRTSQDS2`、32 byte header、1200 byte record、固定offset、reserved、checksum、truncated、v1拒否を確認。formatモジュール名とoffset定数が責務を表すため追加refactorなし |
 | todo | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | `Phase`と`phases`は公開しない |
 | todo | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | package version 0.2.0 |
 | todo | v2 fuzz各10,000 runsと直列benchmarkを実行し、baselineとの差と測定対象を記録する | regression | fuzz / benchmark | 絶対値を合否閾値にしない |
@@ -127,6 +127,8 @@ Tidy decision:
 | `cargo clippy -p quartors-core --all-targets --all-features --locked -- -D warnings` | passed | core全target warningなし |
 | `cargo test -p quartors-search --all-targets --all-features --locked` | red / passed | redは旧Action APIによる10件のcompile error。greenはunit/integration 36件と固定seed強さ回帰、bench harness成功 |
 | `cargo clippy -p quartors-search --all-targets --all-features --locked -- -D warnings` | passed | SearchResult Box化後、全target warningなし |
+| `cargo test -p quartors-data --all-targets --all-features --locked` | red / passed | redは旧State APIのcompile failure、次に未生成v2 fixtureのみ失敗。generator実行後はunit/integration 19件、v1拒否、v2 golden、bench harness成功 |
+| `cargo clippy -p quartors-data --all-targets --all-features --locked -- -D warnings` | passed | data全target warningなし |
 | `cargo fmt --all -- --check` | not run | final gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |

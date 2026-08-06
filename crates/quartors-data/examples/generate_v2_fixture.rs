@@ -1,22 +1,22 @@
 use std::path::PathBuf;
 
-use quartors_core::{Action, Outcome, Player, State};
+use quartors_core::{ACTION_SIZE, Action, Outcome, Piece, Player, Position, State};
 use quartors_data::{DatasetWriter, TrainingSample};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("tests/fixtures/dataset-v1");
+        .join("tests/fixtures/dataset-v2");
     std::fs::create_dir_all(root.parent().expect("fixture path has a parent"))?;
     let mut writer = DatasetWriter::create(
         &root,
         1,
-        serde_json::json!({"fixture": "dataset-v1", "samples": 2}),
+        serde_json::json!({"fixture": "dataset-v2", "samples": 2}),
     )?;
 
     let initial = State::initial(Player::P0);
-    let mut initial_visits = [0; 16];
-    initial_visits[0] = 12;
+    let mut initial_visits = [0; ACTION_SIZE];
+    initial_visits[Action::give_only(Piece::try_from(0)?).index()] = 12;
     writer.append(TrainingSample::new(
         initial,
         initial_visits,
@@ -25,9 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Outcome::P0Win,
     )?)?;
 
-    let placing = initial.apply(Action::try_from(3)?)?;
-    let mut placing_visits = [0; 16];
-    placing_visits[2] = 9;
+    let placing = initial.apply(Action::give_only(Piece::try_from(3)?))?;
+    let mut placing_visits = [0; ACTION_SIZE];
+    placing_visits[Action::place_and_give(Position::try_from(2)?, Piece::try_from(0)?).index()] = 9;
     writer.append(TrainingSample::new(
         placing,
         placing_visits,

@@ -9,10 +9,15 @@ use crate::{
     sample::{decode_outcome, encode_outcome},
 };
 
-pub(crate) const DATASET_FORMAT_VERSION: u16 = 1;
+pub(crate) const DATASET_FORMAT_VERSION: u16 = 2;
 pub(crate) const HEADER_SIZE: usize = 32;
-pub(crate) const RECORD_SIZE: usize = 112;
-const MAGIC: &[u8; 8] = b"QRTSQDS1";
+pub(crate) const RECORD_SIZE: usize = 1_200;
+const MAGIC: &[u8; 8] = b"QRTSQDS2";
+const VISIT_COUNTS_OFFSET: usize = STATE_ENCODING_SIZE;
+const GAME_ID_OFFSET: usize = 1_180;
+const MODEL_VERSION_OFFSET: usize = 1_188;
+const FINAL_OUTCOME_OFFSET: usize = 1_196;
+const RESERVED_OFFSET: usize = 1_197;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FormatError {
@@ -112,14 +117,15 @@ fn check_version(field: &'static str, bytes: &[u8], expected: u16) -> Result<(),
 
 pub(crate) fn encode_record(sample: &TrainingSample) -> [u8; RECORD_SIZE] {
     let mut bytes = [0_u8; RECORD_SIZE];
-    bytes[..STATE_ENCODING_SIZE].copy_from_slice(&sample.state().encode_v1());
+    bytes[..STATE_ENCODING_SIZE].copy_from_slice(&sample.state().encode_v2());
     for (index, count) in sample.visit_counts().iter().enumerate() {
-        let offset = 24 + index * 4;
+        let offset = VISIT_COUNTS_OFFSET + index * 4;
         bytes[offset..offset + 4].copy_from_slice(&count.to_le_bytes());
     }
-    bytes[88..96].copy_from_slice(&sample.game_id().to_le_bytes());
-    bytes[96..104].copy_from_slice(&sample.model_version().to_le_bytes());
-    bytes[104] = encode_outcome(sample.final_outcome());
+    bytes[GAME_ID_OFFSET..MODEL_VERSION_OFFSET].copy_from_slice(&sample.game_id().to_le_bytes());
+    bytes[MODEL_VERSION_OFFSET..FINAL_OUTCOME_OFFSET]
+        .copy_from_slice(&sample.model_version().to_le_bytes());
+    bytes[FINAL_OUTCOME_OFFSET] = encode_outcome(sample.final_outcome());
     bytes
 }
 
@@ -131,45 +137,61 @@ pub(crate) fn decode_record(bytes: &[u8]) -> Result<TrainingSample, FormatError>
             actual: bytes.len(),
         });
     }
-    if bytes[105..].iter().any(|&byte| byte != 0) {
+    if bytes[RESERVED_OFFSET..].iter().any(|&byte| byte != 0) {
         return Err(FormatError::InvalidField("record reserved bytes"));
     }
     let state =
-        State::decode_v1(&bytes[..STATE_ENCODING_SIZE]).map_err(|_| FormatError::InvalidState)?;
+        State::decode_v2(&bytes[..STATE_ENCODING_SIZE]).map_err(|_| FormatError::InvalidState)?;
     let mut visit_counts = [0_u32; ACTION_SIZE];
     for (index, count) in visit_counts.iter_mut().enumerate() {
-        let offset = 24 + index * 4;
+        let offset = VISIT_COUNTS_OFFSET + index * 4;
         *count = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
     }
     Ok(TrainingSample::from_record_parts(
         state,
         visit_counts,
-        u64::from_le_bytes(bytes[88..96].try_into().unwrap()),
-        u64::from_le_bytes(bytes[96..104].try_into().unwrap()),
-        decode_outcome(bytes[104])?,
+        u64::from_le_bytes(
+            bytes[GAME_ID_OFFSET..MODEL_VERSION_OFFSET]
+                .try_into()
+                .unwrap(),
+        ),
+        u64::from_le_bytes(
+            bytes[MODEL_VERSION_OFFSET..FINAL_OUTCOME_OFFSET]
+                .try_into()
+                .unwrap(),
+        ),
+        decode_outcome(bytes[FINAL_OUTCOME_OFFSET])?,
     ))
 }
 
 #[cfg(test)]
 mod tests {
-    use quartors_core::{Action, Outcome, Player, State};
+    use quartors_core::{Action, Outcome, Piece, Player, Position, State};
 
     use super::*;
 
     fn sample() -> TrainingSample {
         let state = State::initial(Player::P0)
-            .apply(Action::try_from(3).unwrap())
+            .apply(Action::GiveOnly(Piece::try_from(3).unwrap()))
             .unwrap();
         let mut visits = [0; ACTION_SIZE];
-        visits[0] = 11;
-        visits[15] = 2;
+        visits[Action::place_and_give(
+            Position::try_from(0).unwrap(),
+            Piece::try_from(0).unwrap(),
+        )
+        .index()] = 11;
+        visits[Action::place_and_give(
+            Position::try_from(15).unwrap(),
+            Piece::try_from(15).unwrap(),
+        )
+        .index()] = 2;
         TrainingSample::new(state, visits, 17, 5, Outcome::P1Win).unwrap()
     }
 
     #[test]
     fn header_is_fixed_little_endian_and_round_trips() {
         let bytes = encode_header(0x0102_0304_0506_0708);
-        assert_eq!(&bytes[..8], b"QRTSQDS1");
+        assert_eq!(&bytes[..8], b"QRTSQDS2");
         assert_eq!(&bytes[20..28], &[8, 7, 6, 5, 4, 3, 2, 1]);
         assert_eq!(decode_header(&bytes), Ok(0x0102_0304_0506_0708));
     }
@@ -185,13 +207,13 @@ mod tests {
     #[test]
     fn header_rejects_unknown_version_and_reserved_bytes() {
         let mut unknown = encode_header(1);
-        unknown[8..10].copy_from_slice(&2_u16.to_le_bytes());
+        unknown[8..10].copy_from_slice(&3_u16.to_le_bytes());
         assert!(matches!(
             decode_header(&unknown),
             Err(FormatError::VersionMismatch {
                 field: "dataset format",
-                expected: 1,
-                actual: 2
+                expected: 2,
+                actual: 3
             })
         ));
 
@@ -215,14 +237,14 @@ mod tests {
         );
 
         let mut invalid_outcome = encoded;
-        invalid_outcome[104] = 0;
+        invalid_outcome[FINAL_OUTCOME_OFFSET] = 0;
         assert_eq!(
             decode_record(&invalid_outcome),
             Err(FormatError::InvalidField("final outcome"))
         );
 
         let mut reserved = encoded;
-        reserved[111] = 1;
+        reserved[RECORD_SIZE - 1] = 1;
         assert_eq!(
             decode_record(&reserved),
             Err(FormatError::InvalidField("record reserved bytes"))
