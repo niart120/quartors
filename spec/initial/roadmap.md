@@ -2,6 +2,7 @@
 
 - 文書状態: Version 2
 - 現在の完了対象: `quartors 0.2.0`
+- 実装状態: complete（[`unit_018`](../complete/unit_018/COMPOUND_ACTION_OBSERVATION_V2.md) にローカルgateと非目標を記録）
 
 ## 1. 完了の定義
 

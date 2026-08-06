@@ -336,7 +336,7 @@ policy_logits: shape (N, 17, 17), dtype float32 または float64
 values:        shape (N,), dtype float32 または float64
 ```
 
-平坦な `(N,289)` は受理しない。Rust側が合法手maskを適用してsoftmaxを計算する。NaN、infinity、shape不一致、`values` の `[-1,1]` 範囲外、batch ID不一致は `InvalidInferenceError` または `ProtocolError` とし、sessionをFAILEDへ遷移させる。入力配列への参照は呼出後に保持しない。
+平坦な `(N,289)` は受理しない。Rust側が合法手maskを適用してsoftmaxを計算する。NaN、infinity、shape不一致、`values` の `[-1,1]` 範囲外は `InvalidInferenceError`、batch ID・件数の不一致、二重submit、未知batchは `ProtocolError` とする。これらの入力・protocol errorでは未応答batchを消費せず、同じrequestへ修正した応答を再送できる。評価値を受理した後の探索継続や状態遷移が失敗し、同じsessionを安全に再開できない場合だけFAILEDへ遷移する。FAILED後は診断以外の操作を拒否する。入力配列への参照は呼出後に保持しない。
 
 ## 8. Self-play API
 

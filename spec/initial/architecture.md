@@ -190,7 +190,7 @@ struct PendingSample {
 
 game seedはbase seedとstable game IDから導出し、thread番号・実行順序を含めない。温度切替は複合plyで判定し、既定値12を維持する。
 
-`max_buffered_samples` は最低 `17 * concurrent_games` とする。active gameごとに最大17sampleを予約し、`buffered + reserved` が上限を超える新規gameを開始しない。outstanding inference batchは1個、sessionは単一所有者、FAILED後は診断以外の操作を拒否する。
+`max_buffered_samples` は最低 `17 * concurrent_games` とする。active gameごとに最大17sampleを予約し、`buffered + reserved` が上限を超える新規gameを開始しない。outstanding inference batchは1個、sessionは単一所有者とする。shape、dtype、有限値、batch ID、件数など応答境界の検証失敗ではoutstanding batchを保持して再送を許す。評価値受理後の探索継続や状態遷移で回復不能なerrorが発生した場合だけFAILEDへ遷移し、以後は診断以外の操作を拒否する。
 
 ## 7. `quartors-arena`
 

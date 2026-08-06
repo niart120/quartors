@@ -80,13 +80,13 @@
 | refactor-done | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | redは旧Action `.id()` のcompile failure。greenでterminal非送信、即時勝利、240子、visit合計を確認。green後に巨大enumを避けるため完了時のSearchResultだけをBox化 |
 | refactor-skipped | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | legal logitsだけを検証しinvalid slotをmask。最大分岐のrequired nodes=241、seed再現、root noise、温度を確認。探索設定値は不変、追加refactorなし |
 | refactor-skipped | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | redは16要素trajectoryの型不一致。greenで複合plyによる温度切替、gameごとのsample上限17、固定seed、model version、17件単位のbuffer予約を確認。追加refactorなし |
-| refactor-skipped | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | Rustで合法logitのNaN/Inf、value範囲、batch ID/count、二重submit、outstanding 1個、FAILEDを確認。Pythonでflat`(N,289)`、dtype、value非有限を拒否し、float32/64の`(N,17,17)`を受理。追加refactorなし |
+| refactor-skipped | Self-play/Arena外部sessionがv2 batchを返し、不正応答を再送可能なまま拒否し、回復不能な探索errorでFAILEDへ遷移する | regression / edge | session integration | Rustで合法logitのNaN/Inf、value範囲、batch ID/countをoutstanding requestを失わず拒否し、二重submit・未知batchも拒否。node limitによる探索継続失敗ではFAILED後の全操作を拒否。Pythonでflat`(N,289)`、dtype、value非有限を拒否し、float32/64の`(N,17,17)`を受理。追加refactorなし |
 | refactor-skipped | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | redは旧Action IDとboxed SearchResultの型不一致。greenでrandom/rollout/external、役割交換、model slot混在、seed再現を確認。root noiseなし・温度0を維持し追加refactorなし |
 | refactor-skipped | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | redは旧State APIによるcompile failureとv2 fixture欠落。greenで`QRTSQDS2`、32 byte header、1200 byte record、固定offset、reserved、checksum、truncated、v1拒否を確認。formatモジュール名とoffset定数が責務を表すため追加refactorなし |
 | refactor-done | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | redはPhase/旧observation APIによる13件のcompile failure。greenでAction値比較・hash・readonly property、全v2 shape/dtype/連続性/所有権、stub、top-level、Phase/phases不在を確認。3次元visitのpolicy正規化軸を両action軸へ整理 |
-| todo | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | package version 0.2.0 |
+| refactor-done | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | 旧版wheelが同じ出力先に残ると検証器が3件を誤選択するredを確認。`pyproject.toml`の現在版とCPython tagで`0.2.0`を1件だけ選ぶよう修正し、一時venvでPython 34件、公開4 smoke、consumer 1件がgreen |
 | refactor-done | v2 fuzz各10,000 runsと直列benchmarkを実行し、baselineとの差と測定対象を記録する | regression | fuzz / benchmark | 両fuzz targetがcrashなし。直列CriterionとPython batch propertyを`benches/baseline-0.2.0.md`へ保持。初回測定でchecked applyのO(分岐数)検証を検出し、対象Actionだけの直接検証へ変更して再測定。絶対値は合否閾値にしない |
-| todo | workspace/Python/Maturin/wheelの全gateとcrate依存境界が成功する | regression | workspace / package | 未実行は理由を残す |
+| refactor-skipped | workspace/Python/Maturin/wheelの全gateとcrate依存境界が成功する | regression | workspace / package | 必須12 command、doc test、metadata、依存逆引き、release版照合が成功。PyO3/NumPyは`quartors-python`だけから参照。追加refactorなし |
 
 ## 7. 設計メモ
 
@@ -121,7 +121,7 @@ Tidy decision:
 
 | command | result | notes |
 |---|---|---|
-| item別 Rust/Python test | not run | red/greenごとに追記する |
+| item別 Rust/Python test | red / passed | 各TDD項目のred理由とgreen結果はTest Listおよび以下のcrate別行へ記録 |
 | `cargo test -p quartors-core --test action_v2 --test observation_v2 --locked` | red / passed | redはv2定数、Action variant、ObservationV2欠落のcompile failure。実装後は全target gateへ統合 |
 | `cargo test -p quartors-core --all-targets --all-features --locked` | passed | unit/property/integration 25件成功、明示benchmark baseline 1件ignored、bench harness 5件成功 |
 | `cargo clippy -p quartors-core --all-targets --all-features --locked -- -D warnings` | passed | core全target warningなし |
@@ -136,21 +136,31 @@ Tidy decision:
 | `cargo clippy -p quartors-python --all-targets --all-features --locked -- -D warnings` | passed | binding全target warningなし |
 | `uv run maturin develop --locked` | passed | CPython 3.13向けquartors 0.2.0 editable wheelをbuild/install |
 | `uv run python -m pytest` | red / passed | 初回は旧error文字列と過大な探索timeoutの2件のみ失敗。契約に合わせて修正後、Python 34件とrelease契約15件の計49件成功 |
-| `cargo fmt --all -- --check` | not run | final gate |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |
-| `cargo build --workspace --all-features --locked` | not run | final gate |
-| `uv lock --check` | not run | final gate |
-| `uv run ruff format --check .` | not run | final gate |
-| `uv run ruff check .` | not run | final gate |
-| `uv run ty check --no-progress` | not run | final gate |
-| `uv run maturin develop --locked` | not run | final gate |
-| `uv run python -m pytest` | not run | final gate。sandbox外で実行する |
-| `uv run maturin build --locked` | not run | final gate |
-| `uv run python tests/python/verify_wheel.py` | not run | final wheel-only gate。sandbox外で実行する |
+| `cargo fmt --all -- --check` | passed | workspace全体に未整形差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | 6 package、全target・feature、warningなし |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | 全unit/integration/bench harness成功。Coreの明示benchmark baseline 1件だけ意図どおりignored |
+| `cargo build --workspace --all-features --locked` | passed | 6 packageのdevelopment build成功 |
+| `uv lock --check` | passed | lockfileを変更せず28 packageを解決 |
+| `uv run ruff format --check .` | passed | Python 40 filesが整形済み |
+| `uv run ruff check .` | passed | lint errorなし |
+| `uv run ty check --no-progress` | passed | 公開API typing fixtureを含め型errorなし |
+| `uv run maturin develop --locked` | passed | CPython 3.13向けeditable `quartors 0.2.0`を再build/install |
+| `uv run python -m pytest` | passed | sandbox外。Python 34件、release契約15件の計49件成功 |
+| `uv run maturin build --locked` | passed | `quartors-0.2.0-cp313-cp313-win_amd64.whl`を生成 |
+| `uv run python tests/python/verify_wheel.py` | red / passed | redは旧版を含むCPython 3.13 wheel 3件の誤選択。版指定修正後はsandbox外の一時venvへ0.2.0だけをinstallし、Python 34件、公開Core/Search/Self-play/Data/Arena smoke、consumer 1件が成功 |
 | `cargo +nightly fuzz run state_decode -- -runs=10000 -verbosity=0` | passed | 10,000 runs、crashなし。WindowsではVisual Studioの`clang_rt.asan_dynamic-x86_64.dll`所在を実行プロセスの探索パスへ追加。sandbox内停止の原因は製品コードではなく`STATUS_DLL_NOT_FOUND (0xc0000135)`と切り分けた |
 | `cargo +nightly fuzz run safe_actions -- -runs=10000 -verbosity=0` | passed | 10,000 runs、crashなし。同じASan runtime設定を使用 |
 | core → search → selfplay → data benchmark | passed | 4 Criterion targetを同一マシンで`--noplot`付き直列実行し、Python batch propertyも測定。環境、測定範囲、v1との差、refactor前後を`benches/baseline-0.2.0.md`へ記録 |
+| `cargo test --doc --workspace --all-features --locked` | passed | 中核5 crateはdoc test 0件で成功。cdylibはCargoの対象外 |
+| `cargo metadata --locked --no-deps --format-version 1` | passed | 6 workspace packageと全targetがversion 0.2.0で解決 |
+| `cargo tree --workspace -i pyo3 --locked` / `-i numpy` | passed | PyO3とNumPyの逆依存は`quartors-python`だけ |
+| `uv run python scripts/check_release_version.py --tag v0.2.0 --print-version` | passed | Cargo workspace、Cargo.lock、Python metadata、候補tagが`0.2.0`で一致 |
+| `mixed-api-boundary-review` | passed | Action、shape/dtype、C連続性、所有権、read-only batch、stub、例外、GIL解放、wheel再exportに不整合なし |
+| `rust-api-boundary-review` | passed | safe APIは不正状態を生成せず、unchecked遷移はcrate内限定。固定長表現、actor視点error、依存方向に不整合なし |
+| `docs-quality-review` | passed after fix | 現行文書の旧shape・仮文言なし。入力errorとFAILEDの区別、仕様索引のVersion 2表示を実装・回帰試験に合わせて修正 |
+| changed Markdown relative-link check | passed | README、AGENTS、benchmark/fuzz、規範仕様、公開手順、unit 018の全相対リンク先が存在 |
+| `agentic-self-review` | passed | scope、diff、版、全gate、非目標を照合。未追跡・未commit差分は完了記録だけ |
+| remote CI / PR / tag / publication | not run | remote write、PR、tag、公開は依頼範囲外。ローカル実装完了条件には含めず、release workへ分離 |
 
 ## 10. 先送り事項
 
@@ -162,5 +172,5 @@ Tidy decision:
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test List を作成した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / release / public API に触れる場合の gate を記録した
