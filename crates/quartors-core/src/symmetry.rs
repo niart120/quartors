@@ -1,6 +1,6 @@
 //! Board and action symmetry transforms.
 
-use crate::{ACTION_SIZE, Action, BOARD_SIZE, BoardSymmetry, EMPTY, Phase, Position, State};
+use crate::{Action, BOARD_CELLS, BOARD_SIZE, BoardSymmetry, EMPTY, Position, State};
 
 impl Position {
     /// Transform this position using a board symmetry.
@@ -22,12 +22,19 @@ impl Position {
     }
 }
 
-/// Transform an action according to its phase and a board symmetry.
+/// Transform only the placement axis of an action using a board symmetry.
 #[must_use]
-pub const fn transform_action(action: Action, phase: Phase, symmetry: BoardSymmetry) -> Action {
-    match phase {
-        Phase::Select => action,
-        Phase::Place => Action(Position(action.id()).transform(symmetry).id()),
+pub const fn transform_action(action: Action, symmetry: BoardSymmetry) -> Action {
+    match action {
+        Action::GiveOnly(piece) => Action::GiveOnly(piece),
+        Action::PlaceOnly(position) => Action::PlaceOnly(position.transform(symmetry)),
+        Action::PlaceAndGive {
+            position,
+            give_piece,
+        } => Action::PlaceAndGive {
+            position: position.transform(symmetry),
+            give_piece,
+        },
     }
 }
 
@@ -36,7 +43,7 @@ impl State {
     #[must_use]
     pub fn transform(&self, symmetry: BoardSymmetry) -> Self {
         let mut transformed = *self;
-        transformed.board = [EMPTY; ACTION_SIZE];
+        transformed.board = [EMPTY; BOARD_CELLS];
         for (position, piece) in self.board.iter().copied().enumerate() {
             let mapped = Position(position as u8).transform(symmetry);
             transformed.board[usize::from(mapped.id())] = piece;

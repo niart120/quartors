@@ -26,39 +26,44 @@ impl PySampleBatch {
             let mut observation = [0.0; OBSERVATION_SIZE];
             sample
                 .state()
-                .observation_v1(&mut observation)
+                .observation_v2(&mut observation)
                 .map_err(|error| CorruptDatasetError::new_err(error.to_string()))?;
             values.extend_from_slice(&observation);
         }
-        let array = values
-            .into_pyarray(py)
-            .reshape([self.inner.len(), 10, 4, 4])?;
+        let array =
+            values
+                .into_pyarray(py)
+                .reshape([self.inner.len(), OBSERVATION_PLANES, 4, 4])?;
         make_readonly(&array)?;
         Ok(array)
     }
 
     #[getter]
-    fn action_masks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+    fn action_masks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<bool>>> {
         let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
         for sample in self.inner.samples() {
             values.extend_from_slice(&sample.state().action_mask());
         }
-        let array = values
-            .into_pyarray(py)
-            .reshape([self.inner.len(), ACTION_SIZE])?;
+        let array = values.into_pyarray(py).reshape([
+            self.inner.len(),
+            ACTION_AXIS_SIZE,
+            ACTION_AXIS_SIZE,
+        ])?;
         make_readonly(&array)?;
         Ok(array)
     }
 
     #[getter]
-    fn visit_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<u32>>> {
+    fn visit_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<u32>>> {
         let mut values = Vec::with_capacity(self.inner.len() * ACTION_SIZE);
         for sample in self.inner.samples() {
             values.extend_from_slice(sample.visit_counts());
         }
-        let array = values
-            .into_pyarray(py)
-            .reshape([self.inner.len(), ACTION_SIZE])?;
+        let array = values.into_pyarray(py).reshape([
+            self.inner.len(),
+            ACTION_AXIS_SIZE,
+            ACTION_AXIS_SIZE,
+        ])?;
         make_readonly(&array)?;
         Ok(array)
     }
@@ -85,25 +90,6 @@ impl PySampleBatch {
                     .state()
                     .actor()
                     .map(|actor| actor as u8)
-                    .ok_or_else(|| {
-                        CorruptDatasetError::new_err("training sample state is terminal")
-                    })
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        readonly_array(values.into_pyarray(py))
-    }
-
-    #[getter]
-    fn phases<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<u8>>> {
-        let values = self
-            .inner
-            .samples()
-            .iter()
-            .map(|sample| {
-                sample
-                    .state()
-                    .phase()
-                    .map(|phase| phase as u8)
                     .ok_or_else(|| {
                         CorruptDatasetError::new_err("training sample state is terminal")
                     })

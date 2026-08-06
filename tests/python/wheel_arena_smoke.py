@@ -16,7 +16,7 @@ def main() -> None:
             continue
         session.submit_inference(
             batch.id,
-            np.zeros((len(batch), quartors.ACTION_SIZE), dtype=np.float32),
+            np.zeros((len(batch), *quartors.ACTION_SHAPE), dtype=np.float32),
             np.zeros((len(batch),), dtype=np.float32),
         )
     result = session.finish()

@@ -1,12 +1,12 @@
 //! In-progress and completed per-game trajectories.
 
-use quartors_core::{Outcome, State};
+use quartors_core::{ACTION_SIZE, Outcome, State};
 use quartors_data::TrainingSample;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingSample {
     pub(crate) state: State,
-    pub(crate) visit_counts: [u32; 16],
+    pub(crate) visit_counts: [u32; ACTION_SIZE],
 }
 
 #[derive(Debug)]

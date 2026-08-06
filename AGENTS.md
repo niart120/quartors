@@ -6,7 +6,7 @@
 
 `quartors` は、ボードゲーム Quarto のゲーム処理、探索、自己対戦、評価対局、学習データ処理を Rust で実装し、PyO3 を介して Python パッケージ `quartors` として配布する。
 
-初期リリース `0.1.0` の必須範囲は次である。
+現在の互換性境界である `0.2.0` の必須範囲は次である。
 
 - `quartors-core`
 - `quartors-search`
@@ -66,7 +66,7 @@
 担当:
 
 - ゲーム状態
-- 駒、位置、行動、プレイヤー、フェーズ、結果
+- 駒、位置、複合Action、プレイヤー、結果
 - 合法手
 - 状態遷移
 - 勝利・引き分け判定
@@ -175,7 +175,7 @@
 Quarto の状態と行動数は固定かつ小さい。探索のホットパスでは次を優先する。
 
 - `State` の値コピー
-- `u16` の合法手マスク
+- 5語の固定長合法手bitset
 - 固定長配列
 - 連続したノードarena
 - 反復子によるビット走査
@@ -273,10 +273,10 @@ Python creates session
 - 全10勝利列
 - 4属性それぞれの全0・全1
 - 非勝利例
-- actor と phase の遷移
+- 初手 `GiveOnly` と、配置後の `PlaceAndGive` / `PlaceOnly` の遷移
 - 駒・位置の重複拒否
 - 終局後の行動拒否
-- 最大32 ply
+- 最大17 ply
 - 対称変換と逆変換
 - observation と action mask
 - property test
@@ -287,8 +287,8 @@ Python creates session
 - 非合法手のvisit countが0
 - simulation数とvisit countの整合
 - terminal root
-- actorが変わる辺の符号反転
-- actorが変わらない辺の符号維持
+- 全非終局辺のactor交代と符号反転
+- backupが親子actor比較を維持すること
 - masked softmax
 - NaN、不正評価値の拒否
 - seedによる再現性
@@ -458,4 +458,4 @@ PyO3とNumPy関連依存は `quartors-python` に限定する。中核5 crateが
 - 性能への影響
 - 未完了事項または既知の制約
 
-`0.1.0` の完了判断は [`spec/initial/roadmap.md`](spec/initial/roadmap.md) の完了条件に従う。Rustコードが動作するだけでは完了ではなく、Pythonパッケージ、wheel、consumer統合まで成立している必要がある。
+`0.2.0` の完了判断は [`spec/initial/roadmap.md`](spec/initial/roadmap.md) M8 の完了条件に従う。Rustコードが動作するだけでは完了ではなく、Pythonパッケージ、wheel、consumer統合まで成立している必要がある。

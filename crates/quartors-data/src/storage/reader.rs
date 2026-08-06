@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::{
     TrainingSample,
-    format_v1::{HEADER_SIZE, RECORD_SIZE, decode_header, decode_record},
+    format_v2::{HEADER_SIZE, RECORD_SIZE, decode_header, decode_record},
 };
 
 use super::{
@@ -67,7 +67,7 @@ impl Dataset {
         self.manifest.sample_count as usize
     }
 
-    /// Return whether this dataset is empty. Completed version 1 datasets are not empty.
+    /// Return whether this dataset is empty. Completed version 2 datasets are not empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.manifest.sample_count == 0

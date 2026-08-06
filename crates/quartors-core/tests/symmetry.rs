@@ -1,4 +1,4 @@
-use quartors_core::{Action, BoardSymmetry, Phase, Player, Position, State, transform_action};
+use quartors_core::{Action, BoardSymmetry, Piece, Player, Position, State, transform_action};
 
 const SYMMETRIES: [BoardSymmetry; 8] = [
     BoardSymmetry::Identity,
@@ -11,8 +11,12 @@ const SYMMETRIES: [BoardSymmetry; 8] = [
     BoardSymmetry::FlipAntiDiagonal,
 ];
 
-fn action(id: u8) -> Action {
-    Action::try_from(id).unwrap()
+fn piece(id: u8) -> Piece {
+    Piece::try_from(id).unwrap()
+}
+
+fn position(id: u8) -> Position {
+    Position::try_from(id).unwrap()
 }
 
 fn expected_position(id: u8, symmetry: BoardSymmetry) -> u8 {
@@ -30,13 +34,33 @@ fn expected_position(id: u8, symmetry: BoardSymmetry) -> u8 {
     new_row * 4 + new_column
 }
 
+fn asymmetric_state() -> State {
+    State::initial(Player::P1)
+        .apply(Action::GiveOnly(piece(2)))
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(1),
+            give_piece: piece(9),
+        })
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(6),
+            give_piece: piece(15),
+        })
+        .unwrap()
+        .apply(Action::PlaceAndGive {
+            position: position(14),
+            give_piece: piece(4),
+        })
+        .unwrap()
+}
+
 #[test]
 fn all_position_transforms_follow_the_normative_coordinate_formulas() {
     for symmetry in SYMMETRIES {
         for id in 0..16 {
-            let position = Position::try_from(id).unwrap();
             assert_eq!(
-                position.transform(symmetry).id(),
+                position(id).transform(symmetry).id(),
                 expected_position(id, symmetry)
             );
         }
@@ -45,22 +69,7 @@ fn all_position_transforms_follow_the_normative_coordinate_formulas() {
 
 #[test]
 fn state_transform_round_trips_with_each_inverse() {
-    let state = State::initial(Player::P1)
-        .apply(action(2))
-        .unwrap()
-        .apply(action(1))
-        .unwrap()
-        .apply(action(9))
-        .unwrap()
-        .apply(action(6))
-        .unwrap()
-        .apply(action(15))
-        .unwrap()
-        .apply(action(14))
-        .unwrap()
-        .apply(action(4))
-        .unwrap();
-
+    let state = asymmetric_state();
     for symmetry in SYMMETRIES {
         assert_eq!(
             state.transform(symmetry).transform(symmetry.inverse()),
@@ -70,30 +79,25 @@ fn state_transform_round_trips_with_each_inverse() {
 }
 
 #[test]
-fn place_actions_and_legal_masks_follow_the_board_but_select_actions_do_not() {
-    let select_state = State::initial(Player::P0);
+fn action_transform_changes_only_the_place_axis_and_preserves_legality() {
+    let give_only = Action::GiveOnly(piece(7));
     for symmetry in SYMMETRIES {
-        for select_action in select_state.legal_actions() {
-            assert_eq!(
-                transform_action(select_action, Phase::Select, symmetry),
-                select_action
-            );
-        }
+        assert_eq!(transform_action(give_only, symmetry), give_only);
     }
 
-    let place_state = select_state
-        .apply(action(2))
-        .unwrap()
-        .apply(action(1))
-        .unwrap()
-        .apply(action(9))
-        .unwrap();
+    let state = asymmetric_state();
     for symmetry in SYMMETRIES {
-        let transformed = place_state.transform(symmetry);
-        for place_action in place_state.legal_actions() {
-            let mapped = transform_action(place_action, Phase::Place, symmetry);
+        let transformed = state.transform(symmetry);
+        for action in state.legal_actions() {
+            let mapped = transform_action(action, symmetry);
             assert!(transformed.legal_actions().contains(mapped));
-            assert_eq!(mapped.id(), expected_position(place_action.id(), symmetry));
+            assert_eq!(mapped.give_piece(), action.give_piece());
+            assert_eq!(
+                mapped.position().map(Position::id),
+                action
+                    .position()
+                    .map(|position| expected_position(position.id(), symmetry))
+            );
         }
     }
 }

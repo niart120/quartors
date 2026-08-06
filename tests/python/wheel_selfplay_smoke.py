@@ -29,7 +29,7 @@ def main() -> None:
             if request is not None:
                 session.submit_inference(
                     request.id,
-                    np.zeros((len(request), 16), dtype=np.float32),
+                    np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.float32),
                     np.zeros((len(request),), dtype=np.float32),
                 )
         while (samples := session.drain_samples(max_samples=5)) is not None:

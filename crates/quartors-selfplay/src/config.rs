@@ -238,8 +238,8 @@ mod tests {
             Err(ConfigError::InvalidTemperature)
         );
         assert_eq!(
-            config.with_temperature_schedule(1.0, 33),
-            Err(ConfigError::InvalidTemperatureUntilPly(33))
+            config.with_temperature_schedule(1.0, 18),
+            Err(ConfigError::InvalidTemperatureUntilPly(18))
         );
         assert_eq!(
             config.with_root_noise(0.0, 0.25),
@@ -250,10 +250,10 @@ mod tests {
             Err(ConfigError::InvalidRootNoiseFraction)
         );
         assert_eq!(
-            config.with_max_buffered_samples(63),
+            config.with_max_buffered_samples(33),
             Err(ConfigError::SampleBufferTooSmall {
-                minimum: 64,
-                provided: 63,
+                minimum: 34,
+                provided: 33,
             })
         );
     }

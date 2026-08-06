@@ -2,18 +2,17 @@
 
 use crate::rules::has_winning_line;
 use crate::{
-    ACTION_SIZE, BOARD_SIZE, EMPTY, InvalidState, ObservationV1, Outcome, Phase, Piece, Player,
-    TerminalState, encode_observation_v1,
+    ACTION_SIZE, Action, BOARD_CELLS, BOARD_SIZE, EMPTY, InvalidState, ObservationV2, Outcome,
+    Piece, Player, TerminalState, encode_observation_v2,
 };
 
 /// An immutable Quarto game state.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct State {
-    pub(crate) board: [u8; ACTION_SIZE],
+    pub(crate) board: [u8; BOARD_CELLS],
     pub(crate) remaining_mask: u16,
     pub(crate) selected_piece: u8,
     pub(crate) actor: Player,
-    pub(crate) phase: Phase,
     pub(crate) ply: u8,
     pub(crate) outcome: Option<Outcome>,
 }
@@ -21,15 +20,14 @@ pub struct State {
 const _: () = assert!(std::mem::size_of::<State>() <= 32);
 
 impl State {
-    /// Construct the empty board with `first_selector` acting in SELECT.
+    /// Construct the empty board with `first_selector` choosing the first piece.
     #[must_use]
     pub const fn initial(first_selector: Player) -> Self {
         Self {
-            board: [EMPTY; ACTION_SIZE],
+            board: [EMPTY; BOARD_CELLS],
             remaining_mask: u16::MAX,
             selected_piece: EMPTY,
             actor: first_selector,
-            phase: Phase::Select,
             ply: 0,
             outcome: None,
         }
@@ -45,17 +43,7 @@ impl State {
         }
     }
 
-    /// Return the current phase, or `None` in a terminal state.
-    #[must_use]
-    pub const fn phase(&self) -> Option<Phase> {
-        if self.outcome.is_some() {
-            None
-        } else {
-            Some(self.phase)
-        }
-    }
-
-    /// Return the number of actions already applied.
+    /// Return the number of compound actions already applied.
     #[must_use]
     pub const fn ply(&self) -> u8 {
         self.ply
@@ -64,12 +52,12 @@ impl State {
     /// Return the number of pieces placed on the board.
     #[must_use]
     pub const fn placement_count(&self) -> u8 {
-        self.ply / 2
+        self.ply.saturating_sub(1)
     }
 
     /// Return a copy of the board in row-major order.
     #[must_use]
-    pub fn board(&self) -> [Option<Piece>; ACTION_SIZE] {
+    pub fn board(&self) -> [Option<Piece>; BOARD_CELLS] {
         self.board.map(|id| (id != EMPTY).then_some(Piece(id)))
     }
 
@@ -83,7 +71,7 @@ impl State {
         }
     }
 
-    /// Return the mask of pieces that have not been selected yet.
+    /// Return the mask of pieces that are neither placed nor selected.
     #[must_use]
     pub const fn remaining_mask(&self) -> u16 {
         self.remaining_mask
@@ -110,26 +98,35 @@ impl State {
         self.outcome.is_some()
     }
 
-    /// Return the legal-action bit mask.
-    #[must_use]
-    pub fn legal_mask_bits(&self) -> u16 {
-        self.legal_actions().mask()
-    }
-
-    /// Return the legal action mask as fixed booleans.
+    /// Return the compound action mask as fixed booleans in flattened order.
     #[must_use]
     pub fn action_mask(&self) -> [bool; ACTION_SIZE] {
-        let mask = self.legal_mask_bits();
-        std::array::from_fn(|index| mask & (1_u16 << index) != 0)
+        let legal = self.legal_actions();
+        std::array::from_fn(|index| {
+            Action::from_index(index)
+                .ok()
+                .is_some_and(|action| legal.contains(action))
+        })
     }
 
-    /// Encode observation version 1 into a caller-owned fixed-length buffer.
+    /// Encode observation version 2 into a caller-owned fixed-length buffer.
     ///
     /// # Errors
     ///
     /// Returns [`TerminalState`] when this state has already ended.
-    pub fn observation_v1(&self, out: &mut ObservationV1) -> Result<(), TerminalState> {
-        encode_observation_v1(self, out)
+    pub fn observation_v2(&self, out: &mut ObservationV2) -> Result<(), TerminalState> {
+        encode_observation_v2(self, out)
+    }
+
+    /// Return observation version 2 as a fixed-size value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TerminalState`] when this state has already ended.
+    pub fn observation_v2_array(&self) -> Result<ObservationV2, TerminalState> {
+        let mut observation = [0.0; crate::OBSERVATION_SIZE];
+        self.observation_v2(&mut observation)?;
+        Ok(observation)
     }
 
     /// Validate every state invariant fixed by the rules specification.
@@ -138,13 +135,17 @@ impl State {
     ///
     /// Returns [`InvalidState`] with the first violated invariant.
     pub fn validate(&self) -> Result<(), InvalidState> {
+        if self.ply > crate::MAX_PLIES {
+            return Err(InvalidState("ply is outside 0..=17"));
+        }
+
         let mut unavailable = 0_u16;
         let mut placement_count = 0_u8;
         for piece in self.board {
             if piece == EMPTY {
                 continue;
             }
-            if piece >= ACTION_SIZE as u8 {
+            if piece >= BOARD_CELLS as u8 {
                 return Err(InvalidState("board contains an invalid piece ID"));
             }
             let bit = 1_u16 << piece;
@@ -156,7 +157,7 @@ impl State {
         }
 
         if self.selected_piece != EMPTY {
-            if self.selected_piece >= ACTION_SIZE as u8 {
+            if self.selected_piece >= BOARD_CELLS as u8 {
                 return Err(InvalidState("selected piece ID is invalid"));
             }
             let bit = 1_u16 << self.selected_piece;
@@ -174,25 +175,27 @@ impl State {
         let winning = has_winning_line(&self.board);
         match self.outcome {
             None => {
-                if winning || placement_count == ACTION_SIZE as u8 {
+                if winning || placement_count == BOARD_CELLS as u8 {
                     return Err(InvalidState("non-terminal state has a terminal board"));
                 }
-                match self.phase {
-                    Phase::Select if self.selected_piece != EMPTY => {
-                        return Err(InvalidState("SELECT state has a selected piece"));
+                if self.ply == 0 {
+                    if placement_count != 0
+                        || self.selected_piece != EMPTY
+                        || self.remaining_mask != u16::MAX
+                    {
+                        return Err(InvalidState("initial fields are inconsistent"));
                     }
-                    Phase::Place if self.selected_piece == EMPTY => {
-                        return Err(InvalidState("PLACE state has no selected piece"));
+                } else {
+                    if self.selected_piece == EMPTY {
+                        return Err(InvalidState("non-initial state has no selected piece"));
                     }
-                    _ => {}
-                }
-                let expected_ply = 2 * placement_count + u8::from(self.phase == Phase::Place);
-                if self.ply != expected_ply {
-                    return Err(InvalidState("ply does not match board and phase"));
+                    if self.ply != placement_count + 1 {
+                        return Err(InvalidState("ply does not match the board"));
+                    }
                 }
             }
             Some(Outcome::Draw) => {
-                if winning || placement_count != ACTION_SIZE as u8 {
+                if winning || placement_count != BOARD_CELLS as u8 {
                     return Err(InvalidState("draw does not have a full non-winning board"));
                 }
                 self.validate_terminal_fields(placement_count)?;
@@ -211,11 +214,11 @@ impl State {
         if self.selected_piece != EMPTY {
             return Err(InvalidState("terminal state has a selected piece"));
         }
-        if self.ply != 2 * placement_count {
+        if self.ply != placement_count + 1 {
             return Err(InvalidState("terminal ply does not match the board"));
         }
-        if self.actor != Player::P0 || self.phase != Phase::Select {
-            return Err(InvalidState("terminal internal fields are not canonical"));
+        if self.actor != Player::P0 {
+            return Err(InvalidState("terminal internal actor is not canonical"));
         }
         Ok(())
     }
@@ -241,15 +244,10 @@ impl State {
         }
         write!(
             rendered,
-            "actor={} phase={} selected={} ply={} outcome={:?}",
+            "actor={} selected={} ply={} outcome={:?}",
             match self.actor() {
                 Some(Player::P0) => "P0",
                 Some(Player::P1) => "P1",
-                None => "none",
-            },
-            match self.phase() {
-                Some(Phase::Select) => "Select",
-                Some(Phase::Place) => "Place",
                 None => "none",
             },
             self.selected_piece()
@@ -264,7 +262,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Action, Player, State};
+    use crate::{Action, Piece, Player, State};
 
     #[test]
     fn checked_and_prevalidated_transitions_match() {
@@ -273,7 +271,9 @@ mod tests {
             assert_eq!(state.apply(action).unwrap(), state.apply_unchecked(action));
         }
 
-        let placing = state.apply(Action::try_from(0).unwrap()).unwrap();
+        let placing = state
+            .apply(Action::GiveOnly(Piece::try_from(0).unwrap()))
+            .unwrap();
         for action in placing.legal_actions() {
             assert_eq!(
                 placing.apply(action).unwrap(),

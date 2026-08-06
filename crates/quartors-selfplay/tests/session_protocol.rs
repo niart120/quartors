@@ -1,3 +1,4 @@
+use quartors_core::{Action, Piece};
 use quartors_search::{Evaluation, EvaluationError, MctsConfig, SearchError, SearchMachineError};
 use quartors_selfplay::{SelfPlayConfig, SelfPlaySession, SessionError};
 
@@ -49,13 +50,14 @@ fn outstanding_batch_rejects_protocol_and_value_errors_without_losing_the_reques
     );
 
     let mut invalid = Evaluation::uniform();
-    invalid.policy_logits[3] = f32::NAN;
+    let legal_action = Action::give_only(Piece::try_from(3).unwrap()).index();
+    invalid.policy_logits[legal_action] = f32::NAN;
     assert_eq!(
         session.submit_inference(batch.id(), &[invalid]),
         Err(SessionError::InvalidEvaluation(
             EvaluationError::NonFinitePolicyLogit {
                 state_index: 0,
-                action: 3,
+                action: legal_action,
             }
         ))
     );

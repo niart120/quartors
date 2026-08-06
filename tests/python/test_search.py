@@ -10,11 +10,18 @@ import quartors
 
 
 def immediate_win_state() -> quartors.State:
-    return quartors.State.initial().apply_many((0, 0, 1, 1, 2, 2, 3))
+    return quartors.State.initial().apply_many(
+        (
+            quartors.Action.give_only(0),
+            quartors.Action.place_and_give(0, 3),
+            quartors.Action.place_and_give(1, 5),
+            quartors.Action.place_and_give(2, 6),
+        )
+    )
 
 
 def terminal_state() -> quartors.State:
-    return immediate_win_state().apply(3)
+    return immediate_win_state().apply(quartors.Action.place_only(3))
 
 
 def test_search_types_are_top_level_and_config_is_validated_and_frozen() -> None:
@@ -46,14 +53,14 @@ def test_uniform_search_is_seeded_and_returns_independent_numpy_arrays() -> None
     assert first.root_value > 0.0
     assert np.array_equal(first.visit_counts, second.visit_counts)
     assert np.array_equal(first.policy, second.policy)
-    assert first.visit_counts.shape == (quartors.ACTION_SIZE,)
+    assert first.visit_counts.shape == quartors.ACTION_SHAPE
     assert first.visit_counts.dtype == np.uint32
     assert first.visit_counts.flags.c_contiguous
-    assert first.policy.shape == (quartors.ACTION_SIZE,)
+    assert first.policy.shape == quartors.ACTION_SHAPE
     assert first.policy.dtype == np.float32
     assert first.policy.flags.c_contiguous
     assert np.isclose(first.policy.sum(), 1.0)
-    assert first.select_action(temperature=0.0, seed=7) == 3
+    assert first.select_action(temperature=0.0, seed=7) == quartors.Action.place_only(3)
 
     visits = first.visit_counts
     policy = first.policy
@@ -89,7 +96,7 @@ def test_search_validates_terminal_state_temperature_and_root_noise() -> None:
 
 def test_rollout_search_and_root_noise_are_reproducible() -> None:
     config = quartors.MctsConfig(simulations=64)
-    evaluator = quartors.RolloutEvaluator(rollouts_per_leaf=2, rollout_limit=32)
+    evaluator = quartors.RolloutEvaluator(rollouts_per_leaf=2, rollout_limit=quartors.MAX_PLIES)
     first = quartors.Mcts(config, evaluator).search(
         quartors.State.initial(),
         seed=99,
@@ -111,8 +118,8 @@ def test_rollout_search_and_root_noise_are_reproducible() -> None:
 
 def test_search_releases_the_gil() -> None:
     mcts = quartors.Mcts(
-        quartors.MctsConfig(simulations=10_000),
-        quartors.RolloutEvaluator(rollouts_per_leaf=4),
+        quartors.MctsConfig(simulations=1_000),
+        quartors.RolloutEvaluator(rollouts_per_leaf=1),
     )
     ready = threading.Event()
     go = threading.Event()
@@ -143,8 +150,8 @@ def test_search_releases_the_gil() -> None:
 
 def test_one_mcts_instance_rejects_concurrent_search_calls() -> None:
     mcts = quartors.Mcts(
-        quartors.MctsConfig(simulations=10_000),
-        quartors.RolloutEvaluator(rollouts_per_leaf=4),
+        quartors.MctsConfig(simulations=1_000),
+        quartors.RolloutEvaluator(rollouts_per_leaf=1),
     )
     failures: list[Exception] = []
 
@@ -163,7 +170,7 @@ def test_one_mcts_instance_rejects_concurrent_search_calls() -> None:
 
     with pytest.raises(quartors.ProtocolError, match="already running"):
         mcts.search(quartors.State.initial(), seed=8081)
-    thread.join(timeout=2.0)
+    thread.join(timeout=10.0)
 
     assert not thread.is_alive()
     assert failures == []

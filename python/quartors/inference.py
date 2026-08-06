@@ -34,12 +34,12 @@ class InferenceBatch:
 
     @property
     def observations(self) -> npt.NDArray[np.float32]:
-        """Return read-only observations with shape ``(N, 10, 4, 4)`` and dtype ``float32``."""
+        """Return read-only observations with shape ``(N,26,4,4)`` and dtype ``float32``."""
         return self.__value.observations
 
     @property
     def action_masks(self) -> npt.NDArray[np.bool_]:
-        """Return read-only masks with shape ``(N, 16)`` and dtype ``bool``."""
+        """Return read-only masks with shape ``(N,17,17)`` and dtype ``bool``."""
         return self.__value.action_masks
 
     @property

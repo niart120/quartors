@@ -2,9 +2,9 @@
 
 use std::{error::Error, fmt};
 
-use quartors_core::{ACTION_SIZE, Outcome, State};
+use quartors_core::{ACTION_SIZE, Action, Outcome, State};
 
-use crate::format_v1;
+use crate::format_v2;
 
 /// One training position and its search statistics.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,16 +89,18 @@ impl TrainingSample {
             .value_for(self.state.actor().expect("validated sample has an actor"))
     }
 
-    /// Validate state and visit-count invariants required by dataset format v1.
+    /// Validate state and visit-count invariants required by dataset format v2.
     pub fn validate(&self) -> Result<(), SampleError> {
         if self.state.is_terminal() {
             return Err(SampleError::TerminalState);
         }
-        let legal_mask = self.state.legal_mask_bits();
-        for (action, &count) in self.visit_counts.iter().enumerate() {
-            if count != 0 && legal_mask & (1_u16 << action) == 0 {
+        let legal_actions = self.state.legal_actions();
+        for (action_index, &count) in self.visit_counts.iter().enumerate() {
+            let is_legal =
+                Action::from_index(action_index).is_ok_and(|action| legal_actions.contains(action));
+            if count != 0 && !is_legal {
                 return Err(SampleError::IllegalVisitCount {
-                    action: action as u8,
+                    action: action_index,
                     count,
                 });
             }
@@ -115,7 +117,7 @@ pub enum SampleError {
     /// A non-legal action has a non-zero root visit count.
     IllegalVisitCount {
         /// Rejected action identifier.
-        action: u8,
+        action: usize,
         /// Rejected visit count.
         count: u32,
     },
@@ -143,11 +145,11 @@ pub(crate) const fn encode_outcome(outcome: Outcome) -> u8 {
     }
 }
 
-pub(crate) fn decode_outcome(value: u8) -> Result<Outcome, format_v1::FormatError> {
+pub(crate) fn decode_outcome(value: u8) -> Result<Outcome, format_v2::FormatError> {
     match value {
         1 => Ok(Outcome::Draw),
         2 => Ok(Outcome::P0Win),
         3 => Ok(Outcome::P1Win),
-        _ => Err(format_v1::FormatError::InvalidField("final outcome")),
+        _ => Err(format_v2::FormatError::InvalidField("final outcome")),
     }
 }

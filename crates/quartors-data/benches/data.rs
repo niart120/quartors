@@ -1,17 +1,22 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
-use quartors_core::{Action, Outcome, Player, State};
+use quartors_core::{ACTION_SIZE, Action, Outcome, Piece, Player, Position, State};
 use quartors_data::{Dataset, DatasetWriter, TrainingSample};
 
 const SAMPLE_COUNT: u64 = 256;
 
 fn sample(index: u64) -> TrainingSample {
+    let selected = Piece::try_from((index % 16) as u8).expect("selected piece");
     let state = State::initial(Player::P0)
-        .apply(Action::try_from((index % 16) as u8).expect("piece action"))
+        .apply(Action::give_only(selected))
         .expect("selected state");
-    let mut visits = [0; 16];
-    visits[((index + 1) % 16) as usize] = index as u32 + 1;
+    let mut visits = [0; ACTION_SIZE];
+    let action = Action::place_and_give(
+        Position::try_from((index % 16) as u8).expect("position"),
+        Piece::try_from(((index + 1) % 16) as u8).expect("give piece"),
+    );
+    visits[action.index()] = index as u32 + 1;
     TrainingSample::new(state, visits, index, 1, Outcome::P0Win).expect("valid sample")
 }
 
@@ -27,7 +32,7 @@ fn write_dataset(path: &std::path::Path, samples: &[TrainingSample]) {
 fn data_benchmarks(criterion: &mut Criterion) {
     let samples: Vec<_> = (0..SAMPLE_COUNT).map(sample).collect();
 
-    let mut writer = criterion.benchmark_group("dataset_write_v1");
+    let mut writer = criterion.benchmark_group("dataset_write_v2");
     writer.throughput(Throughput::Elements(SAMPLE_COUNT));
     writer.sample_size(10);
     writer.bench_function("256_samples_4_shards", |bencher| {
@@ -43,7 +48,7 @@ fn data_benchmarks(criterion: &mut Criterion) {
     let path = directory.path().join("dataset");
     write_dataset(&path, &samples);
 
-    let mut reader = criterion.benchmark_group("dataset_read_v1");
+    let mut reader = criterion.benchmark_group("dataset_read_v2");
     reader.throughput(Throughput::Elements(SAMPLE_COUNT));
     reader.bench_function("open_iter_256_samples", |bencher| {
         bencher.iter(|| {

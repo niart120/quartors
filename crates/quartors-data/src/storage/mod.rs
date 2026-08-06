@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::format_v1::{DATASET_FORMAT_VERSION, FormatError};
+use crate::format_v2::{DATASET_FORMAT_VERSION, FormatError};
 
 pub use batch::{BatchIter, SampleBatch};
 pub use reader::Dataset;

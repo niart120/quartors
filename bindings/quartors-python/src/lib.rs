@@ -12,7 +12,7 @@ mod selfplay;
 use pyo3::{prelude::*, wrap_pyfunction};
 
 use arena::{PyAgentSpec, PyArenaConfig, PyArenaResult, PyArenaSession, py_run_arena};
-use core::{PyState, encode_states, py_transform_action};
+use core::{PyAction, PyState, encode_states, py_transform_action};
 use data::{PyDataset, PyDatasetWriter, PySampleBatch};
 use inference::PyInferenceBatch;
 use search::{PySearchResult, search as py_search, validate_mcts_config, validate_rollout_config};
@@ -27,6 +27,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add("_BUILD_TARGET_ARCH", std::env::consts::ARCH)?;
     module.add("_BUILD_TARGET_OS", std::env::consts::OS)?;
+    module.add_class::<PyAction>()?;
     module.add_class::<PyState>()?;
     module.add_class::<PySearchResult>()?;
     module.add_class::<PyInferenceBatch>()?;

@@ -1,6 +1,6 @@
 //! Versioned training datasets for quartors.
 
-mod format_v1;
+mod format_v2;
 mod sample;
 mod storage;
 

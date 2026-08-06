@@ -8,14 +8,14 @@ from quartors import arena, core, data, inference, search, selfplay
 
 
 def test_public_package_exposes_distribution_version() -> None:
-    assert quartors.__version__ == version("quartors") == "0.1.1"
+    assert quartors.__version__ == version("quartors") == "0.2.0"
 
 
 def test_public_package_exposes_complete_m6_surface_and_build_information() -> None:
     required_names = {
         "State",
+        "Action",
         "Player",
-        "Phase",
         "Outcome",
         "BoardSymmetry",
         "Mcts",
@@ -44,7 +44,7 @@ def test_public_package_exposes_complete_m6_surface_and_build_information() -> N
     }
 
     assert required_names <= set(quartors.__all__)
-    assert quartors.DATASET_FORMAT_VERSION == 1
+    assert quartors.DATASET_FORMAT_VERSION == 2
 
     build = quartors.build_info()
     assert isinstance(build, quartors.BuildInfo)
@@ -58,7 +58,7 @@ def test_public_package_exposes_complete_m6_surface_and_build_information() -> N
 def test_responsibility_modules_preserve_top_level_identity_and_module_metadata() -> None:
     module_exports = {
         arena: ("AgentSpec", "ArenaConfig", "ArenaResult", "ArenaSession", "run_arena"),
-        core: ("State", "encode_states", "transform_action"),
+        core: ("Action", "State", "encode_states", "transform_action"),
         data: ("Dataset", "DatasetWriter", "SampleBatch"),
         inference: ("InferenceBatch",),
         search: ("Mcts", "MctsConfig", "RolloutEvaluator", "SearchResult", "UniformEvaluator"),
@@ -97,7 +97,7 @@ def test_public_sessions_agents_and_batches_have_diagnostic_repr() -> None:
     random_agent = quartors.AgentSpec.random()
     arena_config = quartors.ArenaConfig(games=2, concurrent_games=1)
     arena_session = quartors.ArenaSession(arena_config, random_agent, random_agent)
-    dataset = quartors.Dataset.open("tests/fixtures/dataset-v1")
+    dataset = quartors.Dataset.open("tests/fixtures/dataset-v2")
     batch = next(dataset.iter_batches(1))
 
     assert "games=1" in repr(selfplay_session)

@@ -138,10 +138,7 @@ impl fmt::Display for ActionSelectionError {
 impl Error for ActionSelectionError {}
 
 fn action_from_index(index: usize) -> Result<Action, ActionSelectionError> {
-    u8::try_from(index)
-        .ok()
-        .and_then(|raw| Action::try_from(raw).ok())
-        .ok_or(ActionSelectionError::NoVisitedActions)
+    Action::from_index(index).map_err(|_| ActionSelectionError::NoVisitedActions)
 }
 
 /// Validated root Dirichlet-noise parameters.
@@ -218,18 +215,18 @@ pub(crate) fn apply_root_noise(
     let mut maximum = f64::NEG_INFINITY;
     for action in legal_actions {
         let log_sample = sample_log_gamma(f64::from(noise.alpha), rng);
-        log_samples[usize::from(action.id())] = log_sample;
+        log_samples[action.index()] = log_sample;
         maximum = maximum.max(log_sample);
     }
     let mut samples = [0.0_f64; ACTION_SIZE];
     let mut total = 0.0;
     for action in legal_actions {
-        let sample = (log_samples[usize::from(action.id())] - maximum).exp();
-        samples[usize::from(action.id())] = sample;
+        let sample = (log_samples[action.index()] - maximum).exp();
+        samples[action.index()] = sample;
         total += sample;
     }
     for action in legal_actions {
-        let action = usize::from(action.id());
+        let action = action.index();
         let dirichlet = (samples[action] / total) as f32;
         priors[action] = (1.0 - noise.fraction) * priors[action] + noise.fraction * dirichlet;
     }

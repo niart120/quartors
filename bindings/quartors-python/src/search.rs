@@ -1,6 +1,10 @@
 //! Search configuration, execution, and result bindings.
 
-use crate::{core::PyState, error::*, prelude::*};
+use crate::{
+    core::{PyAction, PyState},
+    error::*,
+    prelude::*,
+};
 
 pub(crate) const UNIFORM_EVALUATOR: u8 = 0;
 pub(crate) const ROLLOUT_EVALUATOR: u8 = 1;
@@ -37,12 +41,20 @@ pub(crate) struct PySearchResult {
 #[pymethods]
 impl PySearchResult {
     #[getter]
-    fn visit_counts<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
-        self.inner.visit_counts().to_vec().into_pyarray(py)
+    fn visit_counts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<u32>>> {
+        self.inner
+            .visit_counts()
+            .to_vec()
+            .into_pyarray(py)
+            .reshape([ACTION_AXIS_SIZE, ACTION_AXIS_SIZE])
     }
     #[getter]
-    fn policy<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
-        self.inner.policy().to_vec().into_pyarray(py)
+    fn policy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        self.inner
+            .policy()
+            .to_vec()
+            .into_pyarray(py)
+            .reshape([ACTION_AXIS_SIZE, ACTION_AXIS_SIZE])
     }
     #[getter]
     fn root_value(&self) -> f32 {
@@ -52,10 +64,10 @@ impl PySearchResult {
     fn simulations(&self) -> u32 {
         self.inner.simulations()
     }
-    fn select_action(&self, temperature: f32, seed: u64) -> PyResult<u8> {
+    fn select_action(&self, temperature: f32, seed: u64) -> PyResult<PyAction> {
         self.inner
             .select_action(temperature, seed)
-            .map(Action::id)
+            .map(Into::into)
             .map_err(action_selection_error)
     }
 }

@@ -4,15 +4,17 @@
 
 公開済みの Python パッケージと配布 workflow を収録しています。公開 API と初期リリースの完了条件は [`spec/initial/roadmap.md`](spec/initial/roadmap.md)、実際の TestPyPI/PyPI 公開操作は [公開手順](spec/publishing.md) を参照してください。
 
-ゲーム状態、探索、自己対戦、評価対局、versioned dataset は、Python の top-level API から利用できます。release matrix は Python 3.13/3.14 と Linux、macOS、Windows を対象とします。wheel-only consumer acceptance、sdist 再 build、型情報、CycloneDX SBOM、format v1 fixture の検証を release workflow で行います。
+ゲーム状態、探索、自己対戦、評価対局、versioned dataset は、Python の top-level API から利用できます。release matrix は Python 3.13/3.14 と Linux、macOS、Windows を対象とします。wheel-only consumer acceptance、sdist 再 build、型情報、CycloneDX SBOM、format v2 fixture の検証を release workflow で行います。
 
 ```python
 import quartors
 
 state = quartors.State.initial()
-state = state.apply(5).apply(6)
+state = state.apply(quartors.Action.give_only(5))
+state = state.apply(quartors.Action.place_and_give(6, 10))
 assert state.board[6] == 5
-assert state.observation().shape == quartors.OBSERVATION_SHAPE
+assert state.observation().shape == (26, 4, 4)
+assert state.action_mask().shape == (17, 17)
 ```
 
 ## 仕様

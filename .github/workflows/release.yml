@@ -107,7 +107,7 @@ jobs:
           cargo doc --workspace --all-features --locked --no-deps
           mkdir -p release/extras
           tar -czf "release/extras/quartors-api-docs-${VERSION}.tar.gz" -C target/doc .
-          tar -czf "release/extras/quartors-format-v1-fixture-${VERSION}.tar.gz" -C tests/fixtures dataset-v1
+          tar -czf "release/extras/quartors-format-v2-fixture-${VERSION}.tar.gz" -C tests/fixtures dataset-v2
           cp CHANGELOG.md release/extras/CHANGELOG.md
 
       - name: Upload source distribution

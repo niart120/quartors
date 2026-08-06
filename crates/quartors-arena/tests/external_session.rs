@@ -1,4 +1,5 @@
 use quartors_arena::{AgentSpec, ArenaConfig, ArenaSession, SessionError};
+use quartors_core::{Action, Piece};
 use quartors_search::{Evaluation, EvaluationError, MctsConfig, SearchError, SearchMachineError};
 
 #[test]
@@ -55,7 +56,9 @@ fn two_external_agents_route_mixed_batches_to_their_model_slots() {
             .iter()
             .map(|slot| {
                 let mut evaluation = Evaluation::uniform();
-                let preferred_action = if *slot == 0 { 0 } else { 15 };
+                let preferred_piece = if *slot == 0 { 0 } else { 15 };
+                let preferred_action =
+                    Action::give_only(Piece::try_from(preferred_piece).unwrap()).index();
                 evaluation.policy_logits[preferred_action] = 4.0;
                 evaluation.value_for_actor = if *slot == 0 { 0.25 } else { -0.25 };
                 evaluation
@@ -105,13 +108,14 @@ fn arena_session_preserves_outstanding_requests_after_recoverable_protocol_error
         })
     );
     let mut invalid = Evaluation::uniform();
-    invalid.policy_logits[3] = f32::NAN;
+    let legal_action = Action::give_only(Piece::try_from(3).unwrap()).index();
+    invalid.policy_logits[legal_action] = f32::NAN;
     assert_eq!(
         session.submit_inference(batch.id(), &[invalid]),
         Err(SessionError::InvalidEvaluation(
             EvaluationError::NonFinitePolicyLogit {
                 state_index: 0,
-                action: 3,
+                action: legal_action,
             }
         ))
     );

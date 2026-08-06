@@ -1,8 +1,9 @@
 # quartors 初期仕様
 
-- 文書状態: Draft 0.1
+- 文書状態: Version 2
 - 作成日: 2026-08-03
-- 対象リリース: `quartors 0.1.0`
+- 更新日: 2026-08-07
+- 対象リリース: `quartors 0.2.0`
 
 `quartors` は、ボードゲーム Quarto のルール処理、探索、自己対戦、評価対局、学習データ生成を Rust で実装し、Python パッケージとして配布するプロジェクトである。
 
@@ -12,11 +13,11 @@
 
 - [`AGENTS.md`](../../AGENTS.md): コーディングエージェント向けの実装規約、禁止事項、検証手順
 - [`rules.md`](rules.md): 採用する Quarto ルール、状態、行動、終局条件の規範
-- [`api.md`](api.md): Python 公開 API と Rust 内部 API の初期契約
+- [`api.md`](api.md): Python 公開 API と Rust 内部 API の契約
 - [`architecture.md`](architecture.md): クレート構成、依存方向、探索・自己対戦・データ・PyO3 境界
-- [`roadmap.md`](roadmap.md): 初期実装の順序、各段階の受入条件、`0.1.0` の完了条件
+- [`roadmap.md`](roadmap.md): 完了済み基盤と、複合Action・Observation v2を含む`0.2.0`の受入条件
 
-## 初期実装の範囲
+## 実装範囲
 
 必須の Rust クレートは次の5つである。
 
@@ -26,9 +27,9 @@
 4. `quartors-arena`
 5. `quartors-data`
 
-これらに加え、PyO3 による Python バインディング `quartors-python` と、Python パッケージ `quartors` の配布までを `0.1.0` の完了条件に含める。
+これらに加え、PyO3 による Python バインディング `quartors-python` と、Python パッケージ `quartors` の wheel-only consumer 統合までを `0.2.0` の完了条件に含める。
 
-## 初期段階で含めないもの
+## 対象外
 
 - 強化学習モデルと学習器
 - PyTorch、JAX、TensorFlow への直接依存

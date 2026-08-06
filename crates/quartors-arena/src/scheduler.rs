@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(arena_result, no_noise_result);
         let action = select_arena_action(&arena_result, seed).unwrap();
         assert_eq!(
-            arena_result.visit_counts()[usize::from(action.id())],
+            arena_result.visit_counts()[action.index()],
             *arena_result.visit_counts().iter().max().unwrap()
         );
     }
@@ -190,7 +190,7 @@ mod tests {
                 SearchAdvance::EvaluationRequired(request) => machine
                     .submit_evaluations(request.request_id(), &[Evaluation::uniform()])
                     .unwrap(),
-                SearchAdvance::Complete(result) => return result,
+                SearchAdvance::Complete(result) => return *result,
             }
         }
     }

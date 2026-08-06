@@ -1,8 +1,8 @@
-"""Static consumer contract for the public M6 API."""
+"""Static consumer contract for the public version 2 API."""
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import assert_type
+from typing import Literal, assert_type
 
 import numpy as np
 import numpy.typing as npt
@@ -18,7 +18,7 @@ def check_public_types(
 ) -> None:
     """Type-check representative consumer expressions without private imports."""
     assert_type(state.actor, quartors.Player | None)
-    assert_type(state.phase, quartors.Phase | None)
+    assert_type(state.legal_actions(), tuple[quartors.Action, ...])
     assert_type(state.observation(), npt.NDArray[np.float32])
     assert_type(state.action_mask(), npt.NDArray[np.bool_])
 
@@ -27,6 +27,10 @@ def check_public_types(
     assert_type(request.model_slots, npt.NDArray[np.uint8])
     assert_type(session.next_inference_batch(32), quartors.InferenceBatch | None)
     assert_type(session.drain_samples(), quartors.SampleBatch | None)
+    assert_type(
+        quartors.Action.place_and_give(0, 1).kind,
+        Literal["give_only", "place_only", "place_and_give"],
+    )
 
     dataset = quartors.Dataset.open(path)
     writer = quartors.DatasetWriter.create(path, metadata={"source": "typed-consumer"})

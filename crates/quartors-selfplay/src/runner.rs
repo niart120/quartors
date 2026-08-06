@@ -45,7 +45,7 @@ where
     build_output(games)
 }
 
-/// Generate blocking self-play games and publish them as one format-v1 dataset.
+/// Generate blocking self-play games and publish them as one format-v2 dataset.
 ///
 /// The destination must not already exist. Dataset publication remains incomplete if game
 /// generation, sample append, or finalization fails.

@@ -1,4 +1,4 @@
-"""Verify M7 wheel/sdist metadata, contents, SBOM, and sdist rebuild."""
+"""Verify wheel/sdist metadata, v2 fixtures, SBOM, and sdist rebuild."""
 
 from __future__ import annotations
 
@@ -96,6 +96,9 @@ def verify_sdist(sdist: Path, version: str) -> str:
         f"{root}/tests/fixtures/dataset-v1/manifest.json",
         f"{root}/tests/fixtures/dataset-v1/shards/000000.qds",
         f"{root}/tests/fixtures/dataset-v1/shards/000001.qds",
+        f"{root}/tests/fixtures/dataset-v2/manifest.json",
+        f"{root}/tests/fixtures/dataset-v2/shards/000000.qds",
+        f"{root}/tests/fixtures/dataset-v2/shards/000001.qds",
     }
     with tarfile.open(sdist, "r:gz") as archive:
         names = set(archive.getnames())

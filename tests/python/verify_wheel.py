@@ -1,4 +1,4 @@
-"""Install the current-interpreter wheel and verify the M6 package boundary."""
+"""Install the current-interpreter wheel and verify the version 2 package boundary."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -14,9 +15,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WHEEL_DIR = ROOT / "target" / "wheels"
 
 
-def wheel_count_error(interpreter_tag: str, count: int) -> RuntimeError:
+def wheel_count_error(version: str, interpreter_tag: str, count: int) -> RuntimeError:
     """Return a diagnostic for an ambiguous wheel selection."""
-    return RuntimeError(f"expected one {interpreter_tag} wheel in {WHEEL_DIR}, found {count}")
+    return RuntimeError(
+        f"expected one quartors {version} {interpreter_tag} wheel in {WHEEL_DIR}, found {count}"
+    )
 
 
 def missing_uv_error() -> RuntimeError:
@@ -25,11 +28,15 @@ def missing_uv_error() -> RuntimeError:
 
 
 def current_wheel() -> Path:
-    """Return the one wheel matching the running CPython version."""
+    """Return the current project wheel matching the running CPython version."""
+    with (ROOT / "pyproject.toml").open("rb") as pyproject_file:
+        version = str(tomllib.load(pyproject_file)["project"]["version"])
     interpreter_tag = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    candidates = sorted(WHEEL_DIR.glob(f"quartors-*-{interpreter_tag}-{interpreter_tag}-*.whl"))
+    candidates = sorted(
+        WHEEL_DIR.glob(f"quartors-{version}-{interpreter_tag}-{interpreter_tag}-*.whl")
+    )
     if len(candidates) != 1:
-        raise wheel_count_error(interpreter_tag, len(candidates))
+        raise wheel_count_error(version, interpreter_tag, len(candidates))
     return candidates[0]
 
 
@@ -95,7 +102,7 @@ def main() -> None:
                 str(python),
                 "-I",
                 str(ROOT / "tests/python/wheel_data_smoke.py"),
-                str(ROOT / "tests/fixtures/dataset-v1"),
+                str(ROOT / "tests/fixtures/dataset-v2"),
             ]
         )
         run_checked([str(python), "-I", str(ROOT / "tests/python/wheel_arena_smoke.py")])

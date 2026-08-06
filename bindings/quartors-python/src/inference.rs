@@ -14,7 +14,7 @@ pub(crate) struct PyInferenceBatch {
     id: u64,
     len: usize,
     observations: Py<PyArray4<f32>>,
-    action_masks: Py<PyArray2<bool>>,
+    action_masks: Py<PyArray3<bool>>,
     model_slots: Py<PyArray1<u8>>,
 }
 
@@ -32,7 +32,7 @@ impl PyInferenceBatch {
         self.observations.clone_ref(py)
     }
     #[getter]
-    fn action_masks(&self, py: Python<'_>) -> Py<PyArray2<bool>> {
+    fn action_masks(&self, py: Python<'_>) -> Py<PyArray3<bool>> {
         self.action_masks.clone_ref(py)
     }
     #[getter]
@@ -59,7 +59,7 @@ impl TryFrom<RustInferenceBatch> for PreparedInferenceBatch {
         for state in batch.states() {
             let mut observation = [0.0; OBSERVATION_SIZE];
             state
-                .observation_v1(&mut observation)
+                .observation_v2(&mut observation)
                 .map_err(|error| error.to_string())?;
             observations.extend_from_slice(&observation);
             action_masks.extend_from_slice(&state.action_mask());
@@ -76,14 +76,15 @@ impl TryFrom<RustInferenceBatch> for PreparedInferenceBatch {
 
 impl PreparedInferenceBatch {
     pub(crate) fn into_python(self, py: Python<'_>) -> PyResult<PyInferenceBatch> {
-        let observations = self
-            .observations
-            .into_pyarray(py)
-            .reshape([self.len, 10, 4, 4])?;
-        let action_masks = self
-            .action_masks
-            .into_pyarray(py)
-            .reshape([self.len, ACTION_SIZE])?;
+        let observations =
+            self.observations
+                .into_pyarray(py)
+                .reshape([self.len, OBSERVATION_PLANES, 4, 4])?;
+        let action_masks = self.action_masks.into_pyarray(py).reshape([
+            self.len,
+            ACTION_AXIS_SIZE,
+            ACTION_AXIS_SIZE,
+        ])?;
         Ok(PyInferenceBatch {
             id: self.id,
             len: self.len,
@@ -107,15 +108,15 @@ where
 }
 
 pub(crate) fn evaluations_from_arrays(
-    policy_logits: PyReadonlyArray2<'_, f32>,
+    policy_logits: PyReadonlyArray3<'_, f32>,
     values: PyReadonlyArray1<'_, f32>,
 ) -> PyResult<Vec<Evaluation>> {
     let policy = policy_logits.as_array();
     let values = values.as_array();
-    let expected = policy.nrows();
-    if policy.ncols() != ACTION_SIZE {
+    let expected = policy.shape()[0];
+    if policy.shape()[1..] != [ACTION_AXIS_SIZE, ACTION_AXIS_SIZE] {
         return Err(InvalidInferenceError::new_err(format!(
-            "policy_logits shape must be ({expected}, {ACTION_SIZE}), got {:?}",
+            "policy_logits shape must be ({expected}, {ACTION_AXIS_SIZE}, {ACTION_AXIS_SIZE}), got {:?}",
             policy.shape()
         )));
     }
@@ -130,7 +131,7 @@ pub(crate) fn evaluations_from_arrays(
         .zip(values)
         .map(|(row, &value_for_actor)| {
             let mut policy_logits = [0.0; ACTION_SIZE];
-            for (target, &value) in policy_logits.iter_mut().zip(row) {
+            for (target, &value) in policy_logits.iter_mut().zip(row.iter()) {
                 *target = value;
             }
             Evaluation {
