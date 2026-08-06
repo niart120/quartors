@@ -10,7 +10,7 @@ def test_arena_session_rejects_every_concurrent_drive_method() -> None:
     config = quartors.ArenaConfig(games=2, concurrent_games=1)
     external = quartors.AgentSpec.external_mcts(0, quartors.MctsConfig(simulations=1))
     session = quartors.ArenaSession(config, external, external)
-    policy = np.zeros((0, 16), dtype=np.float32)
+    policy = np.zeros((0, *quartors.ACTION_SHAPE), dtype=np.float32)
     values = np.zeros((0,), dtype=np.float32)
 
     assert session._session_lock.acquire(blocking=False)
@@ -37,7 +37,7 @@ def test_arena_config_agents_and_blocking_results_are_public_and_validated() -> 
     assert result.agent_a_wins + result.agent_b_wins + result.draws == 12
     assert result.agent_a_as_p0_wins + result.agent_a_as_p1_wins == result.agent_a_wins
     assert result.agent_b_as_p0_wins + result.agent_b_as_p1_wins == result.agent_b_wins
-    assert 7.0 <= result.average_plies <= 32.0
+    assert 1.0 <= result.average_plies <= quartors.MAX_PLIES
     with pytest.raises(quartors.InvalidConfigurationError, match="even"):
         quartors.ArenaConfig(games=3, concurrent_games=1, paired_roles=True)
     with pytest.raises(quartors.InvalidConfigurationError, match="model_slot"):
@@ -59,9 +59,9 @@ def test_external_arena_routes_readonly_numpy_batches_by_model_slot() -> None:
         if request is None:
             assert session.is_finished
             continue
-        assert request.observations.shape == (len(request), 10, 4, 4)
+        assert request.observations.shape == (len(request), *quartors.OBSERVATION_SHAPE)
         assert request.observations.dtype == np.float32
-        assert request.action_masks.shape == (len(request), 16)
+        assert request.action_masks.shape == (len(request), *quartors.ACTION_SHAPE)
         assert request.action_masks.dtype == np.bool_
         assert request.model_slots.shape == (len(request),)
         assert request.model_slots.dtype == np.uint8
@@ -73,7 +73,7 @@ def test_external_arena_routes_readonly_numpy_batches_by_model_slot() -> None:
             with pytest.raises(quartors.InvalidInferenceError, match="policy_logits"):
                 session.submit_inference(
                     request.id,
-                    np.zeros((len(request), 15), dtype=np.float32),
+                    np.zeros((len(request), quartors.ACTION_SIZE), dtype=np.float32),
                     np.zeros((len(request),), dtype=np.float32),
                 )
             invalid_values = np.zeros((len(request),), dtype=np.float32)
@@ -81,13 +81,17 @@ def test_external_arena_routes_readonly_numpy_batches_by_model_slot() -> None:
             with pytest.raises(quartors.InvalidInferenceError, match="finite"):
                 session.submit_inference(
                     request.id,
-                    np.zeros((len(request), 16), dtype=np.float32),
+                    np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.float32),
                     invalid_values,
                 )
             checked_recoverable_errors = True
-        logits = np.zeros((len(request), 16), dtype=np.float64)
-        logits[request.model_slots == 0, 0] = 4.0
-        logits[request.model_slots == 1, 15] = 4.0
+        logits = np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.float64)
+        flat_logits = logits.reshape(len(request), quartors.ACTION_SIZE)
+        flat_masks = request.action_masks.reshape(len(request), quartors.ACTION_SIZE)
+        for row, (slot, mask) in enumerate(zip(request.model_slots, flat_masks, strict=True)):
+            legal_indices = np.flatnonzero(mask)
+            preferred = legal_indices[0] if slot == 0 else legal_indices[-1]
+            flat_logits[row, preferred] = 4.0
         values = np.where(request.model_slots == 0, 0.25, -0.25).astype(np.float64)
         session.submit_inference(request.id, logits, values)
 

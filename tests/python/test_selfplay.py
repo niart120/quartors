@@ -27,14 +27,14 @@ def test_selfplay_config_is_validated_and_frozen() -> None:
     with pytest.raises(quartors.InvalidConfigurationError, match="games"):
         quartors.SelfPlayConfig(games=0)
     with pytest.raises(quartors.InvalidConfigurationError, match="max_buffered_samples"):
-        quartors.SelfPlayConfig(games=2, concurrent_games=2, max_buffered_samples=63)
+        quartors.SelfPlayConfig(games=2, concurrent_games=2, max_buffered_samples=33)
 
 
 def test_selfplay_session_rejects_every_concurrent_drive_method() -> None:
     session = quartors.SelfPlaySession(
         quartors.SelfPlayConfig(games=1, concurrent_games=1, max_buffered_samples=32)
     )
-    policy = np.zeros((0, 16), dtype=np.float32)
+    policy = np.zeros((0, *quartors.ACTION_SHAPE), dtype=np.float32)
     values = np.zeros((0,), dtype=np.float32)
 
     assert session._session_lock.acquire(blocking=False)
@@ -65,9 +65,9 @@ def test_external_session_returns_readonly_numpy_batches_and_all_samples() -> No
                 samples.append(batch)
             continue
 
-        assert request.observations.shape == (len(request), 10, 4, 4)
+        assert request.observations.shape == (len(request), *quartors.OBSERVATION_SHAPE)
         assert request.observations.dtype == np.float32
-        assert request.action_masks.shape == (len(request), 16)
+        assert request.action_masks.shape == (len(request), *quartors.ACTION_SHAPE)
         assert request.action_masks.dtype == np.bool_
         assert request.model_slots.shape == (len(request),)
         assert request.model_slots.dtype == np.uint8
@@ -76,7 +76,7 @@ def test_external_session_returns_readonly_numpy_batches_and_all_samples() -> No
             assert not array.flags.writeable
 
         dtype = np.float64 if not saw_float64_submit else np.float32
-        logits = np.zeros((len(request), 16), dtype=dtype)
+        logits = np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=dtype)
         values = np.zeros((len(request),), dtype=dtype)
         session.submit_inference(request.id, logits, values)
         saw_float64_submit = True
@@ -107,13 +107,13 @@ def test_python_inference_shape_dtype_and_value_errors_are_specific() -> None:
     with pytest.raises(quartors.InvalidInferenceError, match="policy_logits"):
         session.submit_inference(
             request.id,
-            np.zeros((len(request), 15), dtype=np.float32),
+            np.zeros((len(request), quartors.ACTION_SIZE), dtype=np.float32),
             np.zeros((len(request),), dtype=np.float32),
         )
     with pytest.raises(quartors.InvalidInferenceError, match="dtype"):
         session.submit_inference(
             request.id,
-            np.zeros((len(request), 16), dtype=np.int64),
+            np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.int64),
             np.zeros((len(request),), dtype=np.float32),
         )
     values = np.zeros((len(request),), dtype=np.float32)
@@ -121,13 +121,13 @@ def test_python_inference_shape_dtype_and_value_errors_are_specific() -> None:
     with pytest.raises(quartors.InvalidInferenceError, match="finite"):
         session.submit_inference(
             request.id,
-            np.zeros((len(request), 16), dtype=np.float32),
+            np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.float32),
             values,
         )
 
     session.submit_inference(
         request.id,
-        np.full((len(request), 16), 1e300, dtype=np.float64),
+        np.full((len(request), *quartors.ACTION_SHAPE), 1e300, dtype=np.float64),
         np.zeros((len(request),), dtype=np.float32),
     )
 
@@ -146,7 +146,7 @@ def test_dataset_writer_appends_drained_batches_and_reopens_them(tmp_path: Path)
                 writer_values = np.zeros((len(request),), dtype=np.float32)
                 session.submit_inference(
                     request.id,
-                    np.zeros((len(request), 16), dtype=np.float32),
+                    np.zeros((len(request), *quartors.ACTION_SHAPE), dtype=np.float32),
                     writer_values,
                 )
         while (batch := session.drain_samples(max_samples=7)) is not None:

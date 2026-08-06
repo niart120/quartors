@@ -2,6 +2,15 @@
 
 この文書には `quartors` の利用者から観測できる変更を記録する。
 
+## 0.2.0 - 2026-08-07
+
+- `GiveOnly`、`PlaceOnly`、`PlaceAndGive` の3種類からなる公開 `Action` 値型を追加し、状態遷移、探索、自己対戦、Arenaを複合Action単位へ変更した。
+- action policyと合法手maskを17×17へ拡張し、観測を残り駒planeを含む26×4×4のversion 2へ変更した。
+- State encodingをversion 2、datasetをmagic `QRTSQDS2`・1,200 byte recordのformat version 2へ更新した。
+- Python APIから`Phase`、`State.phase`、`legal_mask_bits`、`SampleBatch.phases`を削除し、推論応答のshapeを`(N,17,17)`に固定した。
+
+16行動のmodel policyとdataset v1は複合Actionの同時方策へ変換できないため、互換readerや自動変換は提供しない。dataset v1はversion mismatchとして拒否する。
+
 ## 0.1.1 - 2026-08-05
 
 - 独立した `SelfPlaySession` と `ArenaSession` の Rust 処理中に GIL を解放し、複数の Python スレッドから別々の session を並行して進められるようにした。

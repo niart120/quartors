@@ -177,7 +177,7 @@ impl PyArenaSession {
         &mut self,
         py: Python<'_>,
         batch_id: u64,
-        policy_logits: PyReadonlyArray2<'_, f32>,
+        policy_logits: PyReadonlyArray3<'_, f32>,
         values: PyReadonlyArray1<'_, f32>,
     ) -> PyResult<()> {
         let evaluations = evaluations_from_arrays(policy_logits, values)?;

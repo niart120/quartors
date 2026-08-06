@@ -110,6 +110,14 @@ def test_release_runbook_and_version_guard_exist() -> None:
     assert version_guard.is_file()
 
 
+def test_release_workflow_packages_the_current_v2_fixture() -> None:
+    """Publish the v2 golden fixture instead of presenting v1 as current."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "quartors-format-v2-fixture" in workflow
+    assert "-C tests/fixtures dataset-v2" in workflow
+    assert "quartors-format-v1-fixture" not in workflow
+
+
 @pytest.mark.parametrize("tag", ["0.1.1", "v0.1.2", "v0.1.1rc1"])
 def test_release_version_guard_rejects_invalid_or_mismatched_tags(tag: str) -> None:
     """Prevent prerelease, unprefixed, or metadata-mismatched production tags."""

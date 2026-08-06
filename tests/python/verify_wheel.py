@@ -1,4 +1,4 @@
-"""Install the current-interpreter wheel and verify the M6 package boundary."""
+"""Install the current-interpreter wheel and verify the version 2 package boundary."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def main() -> None:
                 str(python),
                 "-I",
                 str(ROOT / "tests/python/wheel_data_smoke.py"),
-                str(ROOT / "tests/fixtures/dataset-v1"),
+                str(ROOT / "tests/fixtures/dataset-v2"),
             ]
         )
         run_checked([str(python), "-I", str(ROOT / "tests/python/wheel_arena_smoke.py")])

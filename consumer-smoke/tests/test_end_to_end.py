@@ -17,18 +17,18 @@ def submit_zero_inference(
     request: quartors.InferenceBatch,
 ) -> None:
     """Submit a legal uniform policy and neutral value to an external session."""
-    logits = np.zeros((len(request.model_slots), quartors.ACTION_SIZE), dtype=np.float32)
+    logits = np.zeros((len(request.model_slots), *quartors.ACTION_SHAPE), dtype=np.float32)
     values = np.zeros((len(request.model_slots),), dtype=np.float32)
     session.submit_inference(request.id, logits, values)
 
 
 def test_release_acceptance_scenario(tmp_path: Path) -> None:
-    """Exercise M7 through public APIs after a wheel-only installation."""
+    """Exercise the version 2 API after a wheel-only installation."""
     dataset_path = tmp_path / "smoke-dataset"
 
     state = quartors.State.initial()
-    assert state.phase == quartors.Phase.SELECT
-    assert state.action_mask().shape == (quartors.ACTION_SIZE,)
+    assert state.legal_actions() == tuple(quartors.Action.give_only(piece) for piece in range(16))
+    assert state.action_mask().shape == quartors.ACTION_SHAPE
 
     mcts = quartors.Mcts(
         quartors.MctsConfig(simulations=64),

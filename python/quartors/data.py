@@ -47,17 +47,17 @@ class SampleBatch:
 
     @property
     def observations(self) -> npt.NDArray[np.float32]:
-        """Return read-only rows with shape ``(N, 10, 4, 4)`` and dtype ``float32``."""
+        """Return read-only rows with shape ``(N,26,4,4)`` and dtype ``float32``."""
         return self.__value.observations
 
     @property
     def action_masks(self) -> npt.NDArray[np.bool_]:
-        """Return read-only masks with shape ``(N, 16)`` and dtype ``bool``."""
+        """Return read-only masks with shape ``(N,17,17)`` and dtype ``bool``."""
         return self.__value.action_masks
 
     @property
     def visit_counts(self) -> npt.NDArray[np.uint32]:
-        """Return read-only visits with shape ``(N, 16)`` and dtype ``uint32``."""
+        """Return read-only visits with shape ``(N,17,17)`` and dtype ``uint32``."""
         return self.__value.visit_counts
 
     @property
@@ -69,11 +69,6 @@ class SampleBatch:
     def actors(self) -> npt.NDArray[np.uint8]:
         """Return read-only actor IDs with shape ``(N,)`` and dtype ``uint8``."""
         return self.__value.actors
-
-    @property
-    def phases(self) -> npt.NDArray[np.uint8]:
-        """Return read-only phase IDs with shape ``(N,)`` and dtype ``uint8``."""
-        return self.__value.phases
 
     @property
     def plies(self) -> npt.NDArray[np.uint8]:
@@ -91,22 +86,22 @@ class SampleBatch:
         return self.__value.model_versions
 
     def policy_targets(self, temperature: float = 1.0) -> npt.NDArray[np.float32]:
-        """Return normalized policies with shape ``(N, 16)`` and dtype ``float32``."""
+        """Return normalized policies with shape ``(N,17,17)`` and dtype ``float32``."""
         if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
             raise temperature_error(temperature)
         temperature = float(temperature)
         if not math.isfinite(temperature) or temperature <= 0.0:
             raise temperature_error(temperature)
         visits = self.visit_counts.astype(np.float64, copy=True)
-        if np.any(visits.sum(axis=1) == 0.0):
+        if np.any(visits.sum(axis=(1, 2)) == 0.0):
             raise empty_policy_error()
         logits = np.full_like(visits, -np.inf)
         np.log(visits, out=logits, where=visits > 0.0)
         logits /= temperature
-        logits -= logits.max(axis=1, keepdims=True)
+        logits -= logits.max(axis=(1, 2), keepdims=True)
         adjusted = np.exp(logits)
         policy = np.asarray(
-            adjusted / adjusted.sum(axis=1, keepdims=True), dtype=np.float32, order="C"
+            adjusted / adjusted.sum(axis=(1, 2), keepdims=True), dtype=np.float32, order="C"
         )
         policy.setflags(write=False)
         return policy

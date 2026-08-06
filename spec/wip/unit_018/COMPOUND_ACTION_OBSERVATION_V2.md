@@ -72,7 +72,7 @@
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | 規範文書とversion定数が複合Action・26-plane・dataset v2の同じ契約を示す | regression | docs / metadata | v1互換を現行契約として残さない |
+| refactor-skipped | 規範文書とversion定数が複合Action・26-plane・dataset v2の同じ契約を示す | regression | docs / metadata | rules/api/architecture/roadmap、Rust/Python定数、package版`0.2.0`を同期。v1は拒否fixtureと履歴だけに限定し追加refactorなし |
 | refactor-skipped | Action全288種がindexとvariantを往復し、`(16,16)`と範囲外を拒否する | new / edge | core unit | redはAction enumとv2定数欠落のcompile failure。greenで全matrixを往復。Actionとbitsetの責務が分離済みのため追加refactorなし |
 | refactor-skipped | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列、4属性×2値、非勝利、draw、合法列propertyがgreen。追加refactorなし |
 | refactor-skipped | 対称変換がPlace軸だけを変換し、状態・Action・逆変換が整合する | regression | core integration | Phase引数を削除し、8変換でState往復・give軸不変・合法性を確認。追加refactorなし |
@@ -80,10 +80,10 @@
 | refactor-done | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | redは旧Action `.id()` のcompile failure。greenでterminal非送信、即時勝利、240子、visit合計を確認。green後に巨大enumを避けるため完了時のSearchResultだけをBox化 |
 | refactor-skipped | masked softmax/root noise/Action選択が有限値・seed・node limit契約を維持する | regression / edge | search unit / integration | legal logitsだけを検証しinvalid slotをmask。最大分岐のrequired nodes=241、seed再現、root noise、温度を確認。探索設定値は不変、追加refactorなし |
 | refactor-skipped | Self-playが最大17 samples/game、actor視点value、model version、backpressureを維持する | regression | selfplay integration | redは16要素trajectoryの型不一致。greenで複合plyによる温度切替、gameごとのsample上限17、固定seed、model version、17件単位のbuffer予約を確認。追加refactorなし |
-| in-progress | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | Rustで合法logitのNaN/Inf、value範囲、batch ID/count、二重submit、outstanding 1個、FAILEDを確認。NumPy shape拒否はPython境界で継続 |
+| refactor-skipped | Self-play/Arena外部sessionがv2 batchを返し、flat policy・NaN/Inf・不正shapeをFAILEDへ遷移させる | regression / edge | session integration | Rustで合法logitのNaN/Inf、value範囲、batch ID/count、二重submit、outstanding 1個、FAILEDを確認。Pythonでflat`(N,289)`、dtype、value非有限を拒否し、float32/64の`(N,17,17)`を受理。追加refactorなし |
 | refactor-skipped | Arenaが複合Actionで完走し、役割交換・model slot・seed規約を維持する | regression | arena integration | redは旧Action IDとboxed SearchResultの型不一致。greenでrandom/rollout/external、役割交換、model slot混在、seed再現を確認。root noiseなし・温度0を維持し追加refactorなし |
 | refactor-skipped | StateV2 24 byteとdataset v2 1200 byte recordをgolden fixtureで往復し、v1を版不一致として拒否する | new / regression / edge | data unit / integration | redは旧State APIによるcompile failureとv2 fixture欠落。greenで`QRTSQDS2`、32 byte header、1200 byte record、固定offset、reserved、checksum、truncated、v1拒否を確認。formatモジュール名とoffset定数が責務を表すため追加refactorなし |
-| todo | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | `Phase`と`phases`は公開しない |
+| refactor-done | Python公開Action、全NumPy shape/dtype/C連続性/所有権、stub、top-level importが一致する | new / regression | PyO3 / Python integration | redはPhase/旧observation APIによる13件のcompile failure。greenでAction値比較・hash・readonly property、全v2 shape/dtype/連続性/所有権、stub、top-level、Phase/phases不在を確認。3次元visitのpolicy正規化軸を両action軸へ整理 |
 | todo | wheel-only consumerがv2 Core/Search/Self-play/Data/Arenaをprivate moduleなしで完走する | regression | package | package version 0.2.0 |
 | todo | v2 fuzz各10,000 runsと直列benchmarkを実行し、baselineとの差と測定対象を記録する | regression | fuzz / benchmark | 絶対値を合否閾値にしない |
 | todo | workspace/Python/Maturin/wheelの全gateとcrate依存境界が成功する | regression | workspace / package | 未実行は理由を残す |
@@ -132,6 +132,10 @@ Tidy decision:
 | `cargo test -p quartors-selfplay -p quartors-arena --all-targets --all-features --locked` | red / passed | redは16要素trajectory、旧Action ID、boxed resultのcompile failure。greenはSelf-play 11件、Arena 9件、selfplay bench harness成功 |
 | `cargo clippy -p quartors-selfplay --all-targets --all-features --locked -- -D warnings` | passed | selfplay全target warningなし |
 | `cargo clippy -p quartors-arena --all-targets --all-features --locked -- -D warnings` | passed | arena全target warningなし |
+| `cargo test -p quartors-python --all-targets --all-features --locked` | red / passed | redは旧Phase、Action ID、observation v1による13件のcompile failure。greenはPyO3 panic containment test成功 |
+| `cargo clippy -p quartors-python --all-targets --all-features --locked -- -D warnings` | passed | binding全target warningなし |
+| `uv run maturin develop --locked` | passed | CPython 3.13向けquartors 0.2.0 editable wheelをbuild/install |
+| `uv run python -m pytest` | red / passed | 初回は旧error文字列と過大な探索timeoutの2件のみ失敗。契約に合わせて修正後、Python 34件とrelease契約15件の計49件成功 |
 | `cargo fmt --all -- --check` | not run | final gate |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | final gate |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | final gate |

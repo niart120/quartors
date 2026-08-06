@@ -16,7 +16,7 @@ from ._common import (
     set_public_module,
     validate_unsigned,
 )
-from .core import State
+from .core import Action, State
 
 if TYPE_CHECKING:
     import numpy as np
@@ -49,7 +49,7 @@ class RolloutEvaluator:
     """Seeded uniformly random playout evaluator implemented in Rust."""
 
     rollouts_per_leaf: int = 1
-    rollout_limit: int = 32
+    rollout_limit: int = 17
 
     def __post_init__(self) -> None:
         """Validate bounded rollout work."""
@@ -73,12 +73,12 @@ class SearchResult:
 
     @property
     def visit_counts(self) -> npt.NDArray[np.uint32]:
-        """Return an owned array with shape ``(16,)`` and dtype ``uint32``."""
+        """Return an owned array with shape ``(17,17)`` and dtype ``uint32``."""
         return self.__value.visit_counts
 
     @property
     def policy(self) -> npt.NDArray[np.float32]:
-        """Return normalized root visits with shape ``(16,)`` and dtype ``float32``."""
+        """Return normalized root visits with shape ``(17,17)`` and dtype ``float32``."""
         return self.__value.policy
 
     @property
@@ -91,10 +91,10 @@ class SearchResult:
         """Return the completed simulation count."""
         return self.__value.simulations
 
-    def select_action(self, *, temperature: float = 0.0, seed: int) -> int:
+    def select_action(self, *, temperature: float = 0.0, seed: int) -> Action:
         """Select an action with explicit temperature and seed."""
         validate_unsigned("seed", seed, 2**64 - 1)
-        return self.__value.select_action(temperature, seed)
+        return Action._from_native(self.__value.select_action(temperature, seed))
 
 
 class Mcts:
@@ -134,7 +134,7 @@ class Mcts:
         if isinstance(self.evaluator, UniformEvaluator):
             evaluator_kind = UNIFORM_EVALUATOR
             rollouts_per_leaf = 1
-            rollout_limit = 32
+            rollout_limit = 17
         else:
             evaluator_kind = ROLLOUT_EVALUATOR
             rollouts_per_leaf = self.evaluator.rollouts_per_leaf

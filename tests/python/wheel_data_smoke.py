@@ -17,13 +17,13 @@ def main() -> None:
     dataset.validate(deep=True)
     batch = next(dataset.iter_batches(2))
     assert len(dataset) == len(batch) == 2
-    assert batch.observations.shape == (2, 10, 4, 4)
+    assert batch.observations.shape == (2, *quartors.OBSERVATION_SHAPE)
     assert batch.observations.dtype == np.float32
-    assert batch.visit_counts.shape == (2, 16)
+    assert batch.visit_counts.shape == (2, *quartors.ACTION_SHAPE)
     assert batch.visit_counts.dtype == np.uint32
     assert not batch.observations.flags.writeable
     assert not batch.visit_counts.flags.writeable
-    assert batch.policy_targets().shape == (2, 16)
+    assert batch.policy_targets().shape == (2, *quartors.ACTION_SHAPE)
 
 
 if __name__ == "__main__":

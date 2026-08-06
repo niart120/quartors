@@ -27,3 +27,7 @@ def test_release_artifact_inputs_exist() -> None:
 
     assert changelog.is_file()
     assert verifier.is_file()
+    for version in ("v1", "v2"):
+        fixture = ROOT / "tests" / "fixtures" / f"dataset-{version}"
+        assert (fixture / "manifest.json").is_file()
+        assert sorted((fixture / "shards").glob("*.qds"))

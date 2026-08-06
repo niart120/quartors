@@ -1,7 +1,10 @@
 """Public Python package for quartors."""
 
 from ._common import (
+    ACTION_AXIS_SIZE,
     ACTION_ENCODING_VERSION,
+    ACTION_NONE_INDEX,
+    ACTION_SHAPE,
     ACTION_SIZE,
     BOARD_SIZE,
     DATASET_FORMAT_VERSION,
@@ -17,7 +20,6 @@ from ._common import (
     InvalidConfigurationError,
     InvalidInferenceError,
     Outcome,
-    Phase,
     Player,
     ProtocolError,
     QuartorsError,
@@ -27,7 +29,7 @@ from ._common import (
     build_info,
 )
 from .arena import AgentSpec, ArenaConfig, ArenaResult, ArenaSession, run_arena
-from .core import State, encode_states, transform_action
+from .core import Action, State, encode_states, transform_action
 from .data import Dataset, DatasetWriter, SampleBatch
 from .inference import InferenceBatch
 from .search import Mcts, MctsConfig, RolloutEvaluator, SearchResult, UniformEvaluator
@@ -40,7 +42,10 @@ from .selfplay import (
 )
 
 __all__ = [
+    "ACTION_AXIS_SIZE",
     "ACTION_ENCODING_VERSION",
+    "ACTION_NONE_INDEX",
+    "ACTION_SHAPE",
     "ACTION_SIZE",
     "BOARD_SIZE",
     "DATASET_FORMAT_VERSION",
@@ -48,6 +53,7 @@ __all__ = [
     "OBSERVATION_SHAPE",
     "OBSERVATION_VERSION",
     "STATE_ENCODING_VERSION",
+    "Action",
     "AgentSpec",
     "ArenaConfig",
     "ArenaResult",
@@ -65,7 +71,6 @@ __all__ = [
     "Mcts",
     "MctsConfig",
     "Outcome",
-    "Phase",
     "Player",
     "ProtocolError",
     "QuartorsError",

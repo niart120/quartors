@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Self
 import numpy as np
 
 from ._common import (
-    ACTION_SIZE,
+    ACTION_SHAPE,
     ROLLOUT_EVALUATOR,
     UNIFORM_EVALUATOR,
     _native,
@@ -200,7 +200,7 @@ class SelfPlaySession:
         if expected is None:
             expected = policy_logits.shape[0] if isinstance(policy_logits, np.ndarray) else 0
         policy = inference_array(
-            "policy_logits", policy_logits, (expected, ACTION_SIZE), clip_finite=True
+            "policy_logits", policy_logits, (expected, *ACTION_SHAPE), clip_finite=True
         )
         value_array = inference_array("values", values, (expected,))
         if not self._session_lock.acquire(blocking=False):
@@ -256,7 +256,7 @@ def selfplay_to_dataset(
     except (TypeError, ValueError) as error:
         raise metadata_serialization_error(error) from error
     if isinstance(evaluator, UniformEvaluator):
-        evaluator_kind, rollouts_per_leaf, rollout_limit = UNIFORM_EVALUATOR, 1, 32
+        evaluator_kind, rollouts_per_leaf, rollout_limit = UNIFORM_EVALUATOR, 1, 17
     else:
         evaluator_kind = ROLLOUT_EVALUATOR
         rollouts_per_leaf = evaluator.rollouts_per_leaf

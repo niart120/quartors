@@ -20,14 +20,19 @@ from ._native import (
     __version__,
 )
 
-ACTION_SIZE: Final = 16
+ACTION_AXIS_SIZE: Final = 17
+ACTION_NONE_INDEX: Final = 16
+ACTION_SHAPE: Final = (ACTION_AXIS_SIZE, ACTION_AXIS_SIZE)
+ACTION_SIZE: Final = ACTION_AXIS_SIZE * ACTION_AXIS_SIZE
 BOARD_SIZE: Final = 4
-MAX_PLIES: Final = 32
-OBSERVATION_SHAPE: Final = (10, 4, 4)
-OBSERVATION_VERSION: Final = 1
-ACTION_ENCODING_VERSION: Final = 1
-STATE_ENCODING_VERSION: Final = 1
-DATASET_FORMAT_VERSION: Final = 1
+MAX_PLIES: Final = 17
+OBSERVATION_SHAPE: Final = (26, 4, 4)
+OBSERVATION_VERSION: Final = 2
+ACTION_ENCODING_VERSION: Final = 2
+STATE_ENCODING_VERSION: Final = 2
+DATASET_FORMAT_VERSION: Final = 2
+ACTION_CONSTRUCTION_ERROR = "Action objects are created with Action classmethods"
+ACTION_IMMUTABLE_ERROR = "Action is immutable"
 STATE_CONSTRUCTION_ERROR = "State objects are created with State.initial() or state transitions"
 STATE_IMMUTABLE_ERROR = "State is immutable"
 UNIFORM_EVALUATOR = 0
@@ -39,13 +44,6 @@ class Player(IntEnum):
 
     P0 = 0
     P1 = 1
-
-
-class Phase(IntEnum):
-    """Meaning of an action in a non-terminal state."""
-
-    SELECT = 0
-    PLACE = 1
 
 
 class Outcome(IntEnum):
@@ -107,6 +105,14 @@ def expected_type_error(name: str, expected: str, value: object) -> TypeError:
     return TypeError(f"{name} must be {expected}, got {type(value).__name__}")
 
 
+def action_component_error(name: str, value: object) -> ValueError:
+    return ValueError(f"{name} must be an integer in 0..15, got {value!r}")
+
+
+def action_index_error(value: object) -> ValueError:
+    return ValueError(f"index must be an integer in 0..288 except 288, got {value!r}")
+
+
 def positive_protocol_error(name: str, value: object) -> Exception:
     return ProtocolError(f"{name} must be a positive integer, got {value!r}")
 
@@ -158,7 +164,6 @@ def set_public_module(*objects: object) -> None:
 
 set_public_module(
     Player,
-    Phase,
     Outcome,
     BoardSymmetry,
     BuildInfo,
@@ -175,7 +180,12 @@ set_public_module(
 )
 
 __all__ = [
+    "ACTION_AXIS_SIZE",
+    "ACTION_CONSTRUCTION_ERROR",
     "ACTION_ENCODING_VERSION",
+    "ACTION_IMMUTABLE_ERROR",
+    "ACTION_NONE_INDEX",
+    "ACTION_SHAPE",
     "ACTION_SIZE",
     "BOARD_SIZE",
     "DATASET_FORMAT_VERSION",
@@ -195,7 +205,6 @@ __all__ = [
     "InvalidConfigurationError",
     "InvalidInferenceError",
     "Outcome",
-    "Phase",
     "Player",
     "ProtocolError",
     "QuartorsError",
