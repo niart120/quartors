@@ -36,6 +36,35 @@ pub(crate) fn has_winning_line(board: &[u8; BOARD_CELLS]) -> bool {
 }
 
 impl State {
+    fn placement_ends_game(&self, position: Position, selected_piece: Piece) -> bool {
+        let mut placed = self.board;
+        placed[usize::from(position.id())] = selected_piece.id();
+        has_winning_line(&placed) || placed.iter().all(|piece| *piece != EMPTY)
+    }
+
+    fn is_action_legal(&self, action: Action) -> bool {
+        match (self.selected_piece(), action) {
+            (None, Action::GiveOnly(piece)) => self.remaining_mask & (1_u16 << piece.id()) != 0,
+            (Some(selected_piece), Action::PlaceOnly(position)) => {
+                self.board[usize::from(position.id())] == EMPTY
+                    && self.placement_ends_game(position, selected_piece)
+            }
+            (
+                Some(selected_piece),
+                Action::PlaceAndGive {
+                    position,
+                    give_piece,
+                },
+            ) => {
+                self.board[usize::from(position.id())] == EMPTY
+                    && self.remaining_mask & (1_u16 << give_piece.id()) != 0
+                    && !self.placement_ends_game(position, selected_piece)
+            }
+            (None, Action::PlaceOnly(_) | Action::PlaceAndGive { .. })
+            | (Some(_), Action::GiveOnly(_)) => false,
+        }
+    }
+
     /// Return all actions legal in the current state.
     #[must_use]
     pub fn legal_actions(&self) -> LegalActions {
@@ -59,9 +88,7 @@ impl State {
                 continue;
             }
             let position = Position(position_id);
-            let mut placed = self.board;
-            placed[usize::from(position_id)] = selected_piece.id();
-            if has_winning_line(&placed) || placed.iter().all(|piece| *piece != EMPTY) {
+            if self.placement_ends_game(position, selected_piece) {
                 legal.insert(Action::PlaceOnly(position));
                 continue;
             }
@@ -87,7 +114,7 @@ impl State {
         if self.is_terminal() {
             return Err(IllegalAction::Terminal { action });
         }
-        if !self.legal_actions().contains(action) {
+        if !self.is_action_legal(action) {
             return Err(IllegalAction::NotLegal { action });
         }
         Ok(self.apply_unchecked(action))

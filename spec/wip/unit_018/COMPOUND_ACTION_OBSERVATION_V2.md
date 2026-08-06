@@ -74,7 +74,7 @@
 |---|---|---|---|---|
 | refactor-skipped | 規範文書とversion定数が複合Action・26-plane・dataset v2の同じ契約を示す | regression | docs / metadata | rules/api/architecture/roadmap、Rust/Python定数、package版`0.2.0`を同期。v1は拒否fixtureと履歴だけに限定し追加refactorなし |
 | refactor-skipped | Action全288種がindexとvariantを往復し、`(16,16)`と範囲外を拒否する | new / edge | core unit | redはAction enumとv2定数欠落のcompile failure。greenで全matrixを往復。Actionとbitsetの責務が分離済みのため追加refactorなし |
-| refactor-skipped | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列、4属性×2値、非勝利、draw、合法列propertyがgreen。追加refactorなし |
+| refactor-done | 初手16、最大分岐240、終局PlaceOnly一意性、不正variant、17 ply不変条件を満たす | new / regression | core unit / property | 全10勝利列、4属性×2値、非勝利、draw、合法列propertyがgreen。benchmarkでchecked applyが全合法手を再構築するO(分岐数)検証を検出し、対象Actionだけのposition/piece/終局性検証へ変更。終局applyは196–198 nsから16.4 nsへ改善し同じtestsを再確認 |
 | refactor-skipped | 対称変換がPlace軸だけを変換し、状態・Action・逆変換が整合する | regression | core integration | Phase引数を削除し、8変換でState往復・give軸不変・合法性を確認。追加refactorなし |
 | refactor-skipped | 初期・GiveOnly後・PlaceAndGive後の26 planeを要素単位で符号化する | new / regression | core unit | redはObservationV2 API欠落。greenで値域0/1、`[f32;416]`、StateV2 24 byteを確認。追加refactorなし |
 | refactor-done | MCTSが289方策、最大240子、非合法visit 0、全非終局辺の符号反転を扱う | regression / edge | search integration | redは旧Action `.id()` のcompile failure。greenでterminal非送信、即時勝利、240子、visit合計を確認。green後に巨大enumを避けるため完了時のSearchResultだけをBox化 |
