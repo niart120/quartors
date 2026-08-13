@@ -38,6 +38,7 @@ impl TryFrom<&State> for CanonicalPositionKey {
 
 /// A state cannot be represented by [`CanonicalPositionKey`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum CanonicalPositionError {
     /// The initial state has no piece waiting to be placed.
     InitialState,

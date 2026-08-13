@@ -313,8 +313,11 @@ fn burnside_winning_four_count() -> u64 {
 
 #[test]
 fn independent_burnside_counts_raw_orbits_and_winning_four_orbits() {
-    assert_eq!(burnside_raw_counts(), [8, 148, 3382, 91746]);
-    assert_eq!(burnside_winning_four_count(), 188);
+    let raw_counts = burnside_raw_counts();
+    let winning_four_count = burnside_winning_four_count();
+    assert_eq!(raw_counts, [8, 148, 3382, 91746]);
+    assert_eq!(winning_four_count, 188);
+    assert_eq!(raw_counts[3] - winning_four_count, 91558);
 }
 
 #[test]

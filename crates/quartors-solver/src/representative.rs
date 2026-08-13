@@ -78,6 +78,10 @@ impl RepresentativeLayers {
     /// The count must be in `0..=15`; after 16 placements a legal game is
     /// terminal and has no selected piece.
     ///
+    /// Representative counts and resource use are currently verified only
+    /// through four placements. Larger accepted inputs have no performance or
+    /// completion-time guarantee.
+    ///
     /// # Errors
     ///
     /// Returns [`RepresentativeEnumerationError::MaximumPlacementsOutOfRange`]
@@ -143,6 +147,7 @@ impl Iterator for RepresentativeLayers {
 
 /// Representative-state enumeration failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum RepresentativeEnumerationError {
     /// A continuation layer cannot exist after the board has filled.
     MaximumPlacementsOutOfRange {

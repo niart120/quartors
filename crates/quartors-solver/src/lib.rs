@@ -1,4 +1,14 @@
 //! Board automorphisms, canonical positions, and solver foundations for Quarto.
+//!
+//! ```
+//! use quartors_solver::RepresentativeLayers;
+//!
+//! let layers = RepresentativeLayers::through(2)?
+//!     .collect::<Result<Vec<_>, _>>()?;
+//! let counts = layers.iter().map(|layer| layer.len()).collect::<Vec<_>>();
+//! assert_eq!(counts, [1, 8, 148]);
+//! # Ok::<(), quartors_solver::RepresentativeEnumerationError>(())
+//! ```
 
 mod board_automorphism;
 mod canonical;
