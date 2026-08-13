@@ -37,6 +37,7 @@
 | 作業対象 | 必読文書 |
 |---|---|
 | 状態、ルール、観測、対称性 | `rules.md`, `api.md` Core節, `architecture.md` core節 |
+| 盤面自己同型、正規化、代表列挙、弱解決 | `rules.md`, `api.md` Solver節, `architecture.md` solver節, `roadmap.md` M9以降 |
 | MCTS、評価器 | `api.md` Search節, `architecture.md` search節 |
 | 自己対戦 | `api.md` Self-play節, `architecture.md` selfplay節 |
 | Arena | `api.md` Arena節, `architecture.md` arena節 |
@@ -97,6 +98,24 @@
 - 自己対戦のゲームスケジューリング
 - データセットの保存
 - PyO3
+
+### `quartors-solver`
+
+担当:
+
+- 勝利線を保存する盤面自己同型
+- 駒属性の置換・反転
+- actor相対の状態正規化
+- 代表状態の増分列挙
+- 弱解決とtablebaseの中核処理
+
+禁止:
+
+- ゲーム規則の再実装
+- PyO3、NumPy、Python例外
+- Python公開API
+- MCTS、自己対戦、Arena
+- dataset形式を流用したtablebase保存
 
 ### `quartors-selfplay`
 
@@ -404,6 +423,8 @@ Windows の sandbox 内では、GitHub CLI の認証情報やネットワーク�
 - Python wheelの対象環境へ影響しないか
 
 PyO3とNumPy関連依存は `quartors-python` に限定する。中核5 crateがPython toolchainなしでbuild/testできる状態を維持する。
+
+`quartors-solver`もPython toolchainなしでbuild/testできる状態を維持し、通常依存は`quartors-core`だけに限定する。
 
 ## 14. 文書更新
 

@@ -205,13 +205,25 @@ uv run python tests/python/verify_wheel.py
 
 未実行commandは理由をwork unitへ記録する。pytestとwheel verifierはCodexのWindows環境では初回からsandbox外で実行する。
 
-## 6. M8後の候補
+## 6. M9: BoardAutomorphismと代表状態列挙
+
+M8後の最初のsolver基盤を[`unit_019`](../wip/unit_019/BOARD_AUTOMORPHISM_REPRESENTATIVES.md)として実装する。
+
+- `quartors-solver -> quartors-core`のRust専用crate境界を追加する。
+- 盤面32自己同型、駒384自己同型、actor相対正規化を実装する。
+- `0+1`から一層ずつ進む代表状態列挙APIを公開する。
+- 到達可能な`1+1`から`4+1`の代表数`8, 148, 3382, 91558`を検証する。
+- 独立なBurnside計数で生の`8, 148, 3382, 91746`と勝利配置188軌道を確認する。
+
+勝敗値の弱解決、tablebase、Python公開、`5+1`以降の件数保証は後続work unitへ分離する。
+
+## 7. M9後の候補
 
 - v2データを使う学習モデルとcheckpoint管理
 - 探索ハイパーパラメータの測定・再調整
 - MCTS部分木再利用、複数outstanding batch、CPU/GPU overlap
 - dataset append/resume、random index、memory-mapped reader
 - board/action symmetry augmentation
-- framework adapter、強さ評価、solver/tablebase
+- framework adapter、強さ評価、弱解決/tablebase
 
 これらは `unit_018` へ混ぜず、v2実装・実測・利用側の要求が揃ってから別work unitにする。
