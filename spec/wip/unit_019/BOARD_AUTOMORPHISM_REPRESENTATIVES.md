@@ -73,8 +73,8 @@
 | refactor-skipped | 384個の駒自己同型が一意な全単射でQuarto成立性を保存する | new / edge | solver unit | 未定義内部型のcompile redから、全1820駒集合を調べる2 testがgreen。正規化器導入までtest構成時だけ組み込み、追加refactorなし |
 | refactor-done | 正規化キーが全12,288変換で一致し、素朴な全探索と一致し、不適用状態を区別して拒否する | new / edge | solver unit / integration | 公開型欠落のcompile redからunit 3件・integration 3件がgreen。占有形を先に絞り384全列挙を独立testへ分離 |
 | refactor-skipped | 増分列挙が決定的な合法Stateを一層ずつ返し、`1+1`から`3+1`を通常testで再現する | new / regression | solver integration | 公開型欠落のcompile redから3件green。`BTreeMap`で重複排除と決定順を同時に満たし追加refactorなし |
-| todo | 独立Burnside計数が生の4件数と勝利配置188を再現する | new / regression | solver integration | 製品正規化・列挙と独立 |
-| todo | release全列挙が`4+1 = 91558`を再現し、所要時間を記録する | new / performance | solver integration | ignored testを明示実行 |
+| refactor-skipped | 独立Burnside計数が生の4件数と勝利配置188を再現する | new / regression | solver integration | 計数関数欠落のcompile redから0.39秒でgreen。製品正規化・列挙を参照せず追加refactorなし |
+| refactor-skipped | release全列挙が`4+1 = 91558`を再現し、所要時間を記録する | new / performance | solver integration | `[1, 8, 148, 3382, 91558]`を1.49秒で再現。明示ignored gateのため追加refactorなし |
 | todo | 規範文書、Rust公開API、Cargo metadataが同じsolver境界を示す | regression | docs / metadata | Pythonと各encoding版は不変 |
 
 ## 7. 設計メモ
@@ -117,7 +117,8 @@ Tidy decision:
 | `cargo test -p quartors-solver --all-targets --locked` | passed | 正規化追加時点でunit 5件、integration 6件成功 |
 | `cargo test -p quartors-solver --test representative_layers --locked` | red / passed | redは公開列挙型の未定義。greenは既知件数、合法証人、決定順、入力上限の3件成功。`3+1`まで0.88秒 |
 | `cargo test -p quartors-solver --all-targets --locked` | not run | 通常の群、正規化、`3+1`までの代表数 |
-| `cargo test -p quartors-solver --release --test representative_counts --locked full_representative_counts_through_four -- --ignored --nocapture` | not run | `4+1 = 91558`と所要時間 |
+| `cargo test -p quartors-solver --test representative_counts --locked` | red / passed | redは独立計数関数欠落。greenはBurnside生件数と勝利188、0.39秒。全列挙1件は意図どおりignored |
+| `cargo test -p quartors-solver --release --test representative_counts --locked full_representative_counts_through_four -- --ignored --nocapture` | passed | `[1, 8, 148, 3382, 91558]`、test本体1.49秒 |
 | `cargo fmt --all -- --check` | not run | workspace整形 |
 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | 全target warning拒否 |
 | `cargo test --workspace --all-targets --all-features --locked` | not run | workspace回帰 |
