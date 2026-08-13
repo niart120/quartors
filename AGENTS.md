@@ -6,6 +6,8 @@
 
 `quartors` は、ボードゲーム Quarto のゲーム処理、探索、自己対戦、評価対局、学習データ処理を Rust で実装し、PyO3 を介して Python パッケージ `quartors` として配布する。
 
+M8後のRust拡張として、`quartors-solver`が盤面・駒自己同型、actor相対正規化、代表状態列挙、後続の弱解決処理を担当する。solver APIはPythonパッケージへ公開しない。
+
 現在の互換性境界である `0.2.0` の必須範囲は次である。
 
 - `quartors-core`

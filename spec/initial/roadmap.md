@@ -2,7 +2,7 @@
 
 - 文書状態: Version 2
 - 現在の完了対象: `quartors 0.2.0`
-- 実装状態: complete（[`unit_018`](../complete/unit_018/COMPOUND_ACTION_OBSERVATION_V2.md) にローカルgateと非目標を記録）
+- 実装状態: M8 complete（[`unit_018`](../complete/unit_018/COMPOUND_ACTION_OBSERVATION_V2.md)）、M9 complete（[`unit_019`](../complete/unit_019/BOARD_AUTOMORPHISM_REPRESENTATIVES.md)）
 
 ## 1. 完了の定義
 
@@ -207,7 +207,7 @@ uv run python tests/python/verify_wheel.py
 
 ## 6. M9: BoardAutomorphismと代表状態列挙
 
-M8後の最初のsolver基盤を[`unit_019`](../wip/unit_019/BOARD_AUTOMORPHISM_REPRESENTATIVES.md)として実装する。
+M8後の最初のsolver基盤を[`unit_019`](../complete/unit_019/BOARD_AUTOMORPHISM_REPRESENTATIVES.md)として実装した。
 
 - `quartors-solver -> quartors-core`のRust専用crate境界を追加する。
 - 盤面32自己同型、駒384自己同型、actor相対正規化を実装する。
@@ -226,4 +226,4 @@ M8後の最初のsolver基盤を[`unit_019`](../wip/unit_019/BOARD_AUTOMORPHISM_
 - board/action symmetry augmentation
 - framework adapter、強さ評価、弱解決/tablebase
 
-これらは `unit_018` へ混ぜず、v2実装・実測・利用側の要求が揃ってから別work unitにする。
+これらは `unit_019` へ混ぜず、代表層の実測・利用側の要求が揃ってから別work unitにする。

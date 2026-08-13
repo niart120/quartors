@@ -21,7 +21,7 @@
 |---|---|---|---|
 | Rust利用者 | `Position`と`BoardAutomorphism` | 勝利線を保つ32変換を適用、合成、逆変換できる | coreの8種類の`BoardSymmetry`を変更しない |
 | Rust利用者 | 配置待ち駒を持つ非終局`State` | 盤面32×駒384の作用に共通するactor相対キーを得る | キーの内部符号化を永続形式にしない |
-| solver実装 | 最大配置数 | `0+1`から指定層まで決定的な代表状態を一層ずつ得る | 今回の件数・性能保証は`0..=4` |
+| solver実装 | 最大配置数 | `0+1`から指定層まで決定的な代表状態を一層ずつ得る | `unit_019`の件数・性能保証は`0..=4` |
 | 検証者 | `1+1`から`4+1` | 到達可能代表数`8, 148, 3382, 91558`を確認できる | 生の`4+1`との差188を独立計数する |
 
 ## 2. 対象範囲
@@ -75,7 +75,7 @@
 | refactor-skipped | 増分列挙が決定的な合法Stateを一層ずつ返し、`1+1`から`3+1`を通常testで再現する | new / regression | solver integration | 公開型欠落のcompile redから3件green。`BTreeMap`で重複排除と決定順を同時に満たし追加refactorなし |
 | refactor-skipped | 独立Burnside計数が生の4件数と勝利配置188を再現する | new / regression | solver integration | 計数関数欠落のcompile redから0.39秒でgreen。製品正規化・列挙を参照せず追加refactorなし |
 | refactor-skipped | release全列挙が`4+1 = 91558`を再現し、所要時間を記録する | new / performance | solver integration | `[1, 8, 148, 3382, 91558]`を1.49秒で再現。明示ignored gateのため追加refactorなし |
-| todo | 規範文書、Rust公開API、Cargo metadataが同じsolver境界を示す | regression | docs / metadata | Pythonと各encoding版は不変 |
+| refactor-done | 規範文書、Rust公開API、Cargo metadataが同じsolver境界を示す | regression | docs / metadata | API accessorと非網羅errorを実装へ同期。Pythonと各encoding版は不変 |
 
 ## 7. 設計メモ
 
@@ -116,18 +116,28 @@ Tidy decision:
 | `cargo test -p quartors-solver --lib canonical --locked` | passed | 最適化と素朴な12,288探索の一致、全変換不変性など3件成功 |
 | `cargo test -p quartors-solver --all-targets --locked` | passed | 正規化追加時点でunit 5件、integration 6件成功 |
 | `cargo test -p quartors-solver --test representative_layers --locked` | red / passed | redは公開列挙型の未定義。greenは既知件数、合法証人、決定順、入力上限の3件成功。`3+1`まで0.88秒 |
-| `cargo test -p quartors-solver --all-targets --locked` | not run | 通常の群、正規化、`3+1`までの代表数 |
+| `cargo test -p quartors-solver --all-targets --all-features --locked` | passed | unit 5件、integration 10件成功、release全列挙1件は意図どおりignored |
 | `cargo test -p quartors-solver --test representative_counts --locked` | red / passed | redは独立計数関数欠落。greenはBurnside生件数と勝利188、0.39秒。全列挙1件は意図どおりignored |
 | `cargo test -p quartors-solver --release --test representative_counts --locked full_representative_counts_through_four -- --ignored --nocapture` | passed | `[1, 8, 148, 3382, 91558]`、test本体1.49秒 |
-| `cargo fmt --all -- --check` | not run | workspace整形 |
-| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | not run | 全target warning拒否 |
-| `cargo test --workspace --all-targets --all-features --locked` | not run | workspace回帰 |
-| `cargo build --workspace --all-features --locked` | not run | workspace build |
-| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | not run | MSRV |
-| `cargo test --doc --workspace --all-features --locked` | not run | 公開Rust API例 |
+| `cargo fmt --all -- --check` | passed | workspace全体に未整形差分なし |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | passed | 7 package、全target・feature、warningなし |
+| `cargo test --workspace --all-targets --all-features --locked` | passed | 全unit/integration/bench harness成功。solver全列挙とcore基準測定の2件だけ意図どおりignored |
+| `cargo build --workspace --all-features --locked` | passed | 7 packageのdevelopment build成功 |
+| `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | passed | MSRVで全workspace target成功 |
+| `cargo test --doc --workspace --all-features --locked` | passed | solverの公開例1件成功。cdylibはCargoの対象外 |
 | `cargo metadata --locked --no-deps --format-version 1` | passed | 7 workspace packageをversion 0.2.0で解決 |
 | `cargo tree -p quartors-solver --edges normal --locked` | passed | 通常依存は`quartors-core`だけ |
-| `uv run python -m pytest tests/release` | not run | 版同期・release契約 |
+| `cargo tree --workspace -i pyo3 --locked` / `-i numpy` | passed | PyO3とNumPyの逆依存は`quartors-python`だけ |
+| `uv lock --check` | passed | 28 packageをlock変更なしで解決 |
+| `uv run ruff format --check .` / `uv run ruff check .` | passed | Python 40 files整形済み、lint errorなし |
+| `uv run python -m pytest tests/release -q` | passed | sandbox外、release契約16件成功 |
+| `uv run python scripts/check_release_version.py --tag v0.2.0 --print-version` | passed | 7 workspace package、lock、Python metadata、tagが0.2.0で一致 |
+| `rust-api-boundary-review` | passed after fix | errorを非網羅化し、5配置以降の性能非保証と実行可能doctestを追加。所有権、source、unsafeなしを確認 |
+| `docs-quality-review` | passed after fix | Rust API accessor、M9後候補の参照、README/AGENTSのsolver境界を実装へ同期 |
+| changed Markdown relative-link check | passed | README、AGENTS、規範仕様、unit 019の全相対リンク先が存在 |
+| PyO3 / Python API / Maturin / wheel | not applicable | solverはRust専用でbinding、stub、Python package、artifact内容を変更していない |
+| `agentic-self-review` | passed | requirements、scope、公開API、依存、全gate、非目標を照合し未解決findingなし |
+| remote CI / PR | not run | remote writeとPRは依頼範囲外。ローカル完了条件へ含めない |
 
 ## 10. 先送り事項
 
@@ -139,5 +149,5 @@ Tidy decision:
 
 - [x] 対象範囲と対象外を確認した
 - [x] TDD Test Listを作成した
-- [ ] 検証結果または未実行理由を記録した
+- [x] 検証結果または未実行理由を記録した
 - [x] package / release / public APIに触れる場合のgateを記録した

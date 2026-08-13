@@ -564,8 +564,28 @@ impl TryFrom<&State> for CanonicalPositionKey {
     type Error = CanonicalPositionError;
 }
 
+#[non_exhaustive]
+pub enum CanonicalPositionError {
+    InitialState,
+    TerminalState,
+}
+
 pub struct RepresentativeState(/* private */);
+
+impl RepresentativeState {
+    pub const fn key(&self) -> CanonicalPositionKey;
+    pub const fn state(&self) -> State;
+}
+
 pub struct RepresentativeLayer(/* private */);
+
+impl RepresentativeLayer {
+    pub const fn placement_count(&self) -> u8;
+    pub const fn len(&self) -> usize;
+    pub const fn is_empty(&self) -> bool;
+    pub fn representatives(&self) -> &[RepresentativeState];
+}
+
 pub struct RepresentativeLayers(/* private */);
 
 impl RepresentativeLayers {
@@ -576,6 +596,13 @@ impl RepresentativeLayers {
 
 impl Iterator for RepresentativeLayers {
     type Item = Result<RepresentativeLayer, RepresentativeEnumerationError>;
+}
+
+#[non_exhaustive]
+pub enum RepresentativeEnumerationError {
+    MaximumPlacementsOutOfRange { requested: u8, maximum: u8 },
+    UnexpectedIllegalAction(IllegalAction),
+    CanonicalPosition(CanonicalPositionError),
 }
 ```
 

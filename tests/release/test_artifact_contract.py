@@ -28,9 +28,7 @@ def test_all_workspace_packages_are_covered_by_the_version_guard() -> None:
     assert "crates/quartors-solver" in members
 
     packages = {
-        tomllib.loads((ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))[
-            "package"
-        ]["name"]
+        tomllib.loads((ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))["package"]["name"]
         for member in members
     }
     guard = runpy.run_path(str(ROOT / "scripts" / "check_release_version.py"))
