@@ -1,3 +1,4 @@
+#[cfg(test)]
 pub(crate) const PIECE_AUTOMORPHISM_COUNT: usize = 384;
 
 pub(crate) const ATTRIBUTE_PERMUTATIONS: [[u8; 4]; 24] = [
@@ -27,9 +28,11 @@ pub(crate) const ATTRIBUTE_PERMUTATIONS: [[u8; 4]; 24] = [
     [3, 2, 1, 0],
 ];
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct PieceAutomorphism(u16);
 
+#[cfg(test)]
 impl PieceAutomorphism {
     pub(crate) const ALL: [Self; PIECE_AUTOMORPHISM_COUNT] = all_automorphisms();
 
@@ -50,6 +53,7 @@ pub(crate) const fn permute_attributes(piece: u8, permutation: [u8; 4]) -> u8 {
     transformed
 }
 
+#[cfg(test)]
 const fn all_automorphisms() -> [PieceAutomorphism; PIECE_AUTOMORPHISM_COUNT] {
     let mut automorphisms = [PieceAutomorphism(0); PIECE_AUTOMORPHISM_COUNT];
     let mut index = 0;
