@@ -68,7 +68,7 @@
 
 | status | item | type | layer | notes |
 |---|---|---|---|---|
-| todo | workspaceが`quartors-solver`を版同期対象として解決し、通常依存がcoreだけになる | new / regression | metadata | packageは`publish = false` |
+| refactor-skipped | workspaceが`quartors-solver`を版同期対象として解決し、通常依存がcoreだけになる | new / regression | metadata | member欠落のredを確認。packageは`publish = false`、通常依存はcoreだけで追加refactorなし |
 | todo | 32個の盤面自己同型が全単射、勝利線保存、閉包、逆元、D4包含を満たす | new / edge | solver unit / integration | 公開位置変換と群演算 |
 | todo | 384個の駒自己同型が一意な全単射でQuarto成立性を保存する | new / edge | solver unit | crate内API |
 | todo | 正規化キーが全12,288変換で一致し、素朴な全探索と一致し、不適用状態を区別して拒否する | new / edge | solver unit / integration | actor名は同一視、内部符号化非公開 |
@@ -107,7 +107,8 @@ Tidy decision:
 
 | command | result | notes |
 |---|---|---|
-| item別`cargo test -p quartors-solver ...` | not run | red/greenを項目ごとに記録する |
+| `uv run python -m pytest tests/release/test_artifact_contract.py -q` | red / passed | redはsolver member欠落。greenは3 passed |
+| `cargo test -p quartors-solver --offline` | passed | Cargo.lock更新後、lib/doc test 0件でcrate skeleton成功 |
 | `cargo test -p quartors-solver --all-targets --locked` | not run | 通常の群、正規化、`3+1`までの代表数 |
 | `cargo test -p quartors-solver --release --test representative_counts --locked full_representative_counts_through_four -- --ignored --nocapture` | not run | `4+1 = 91558`と所要時間 |
 | `cargo fmt --all -- --check` | not run | workspace整形 |
@@ -116,8 +117,8 @@ Tidy decision:
 | `cargo build --workspace --all-features --locked` | not run | workspace build |
 | `cargo +1.87.0 check --workspace --all-targets --all-features --locked` | not run | MSRV |
 | `cargo test --doc --workspace --all-features --locked` | not run | 公開Rust API例 |
-| `cargo metadata --locked --no-deps --format-version 1` | not run | workspace package解決 |
-| `cargo tree -p quartors-solver --edges normal --locked` | not run | 通常依存がcoreだけ |
+| `cargo metadata --locked --no-deps --format-version 1` | passed | 7 workspace packageをversion 0.2.0で解決 |
+| `cargo tree -p quartors-solver --edges normal --locked` | passed | 通常依存は`quartors-core`だけ |
 | `uv run python -m pytest tests/release` | not run | 版同期・release契約 |
 
 ## 10. 先送り事項

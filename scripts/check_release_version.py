@@ -16,6 +16,7 @@ QUARTORS_PACKAGES = {
     "quartors-python",
     "quartors-search",
     "quartors-selfplay",
+    "quartors-solver",
 }
 
 

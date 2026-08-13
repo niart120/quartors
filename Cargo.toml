@@ -6,6 +6,7 @@ members = [
     "crates/quartors-data",
     "crates/quartors-search",
     "crates/quartors-selfplay",
+    "crates/quartors-solver",
 ]
 resolver = "3"
 
@@ -30,6 +31,7 @@ quartors-core = { version = "=0.2.0", path = "crates/quartors-core" }
 quartors-data = { version = "=0.2.0", path = "crates/quartors-data" }
 quartors-search = { version = "=0.2.0", path = "crates/quartors-search" }
 quartors-selfplay = { version = "=0.2.0", path = "crates/quartors-selfplay" }
+quartors-solver = { version = "=0.2.0", path = "crates/quartors-solver" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
