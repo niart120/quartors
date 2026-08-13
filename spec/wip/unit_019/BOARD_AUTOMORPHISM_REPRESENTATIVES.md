@@ -70,7 +70,7 @@
 |---|---|---|---|---|
 | refactor-skipped | workspaceが`quartors-solver`を版同期対象として解決し、通常依存がcoreだけになる | new / regression | metadata | member欠落のredを確認。packageは`publish = false`、通常依存はcoreだけで追加refactorなし |
 | refactor-skipped | 32個の盤面自己同型が全単射、勝利線保存、閉包、逆元、D4包含を満たす | new / edge | solver unit / integration | 未定義公開型のcompile redから3 integration testがgreen。責務が1 moduleに閉じており追加refactorなし |
-| todo | 384個の駒自己同型が一意な全単射でQuarto成立性を保存する | new / edge | solver unit | crate内API |
+| refactor-skipped | 384個の駒自己同型が一意な全単射でQuarto成立性を保存する | new / edge | solver unit | 未定義内部型のcompile redから、全1820駒集合を調べる2 testがgreen。正規化器導入までtest構成時だけ組み込み、追加refactorなし |
 | todo | 正規化キーが全12,288変換で一致し、素朴な全探索と一致し、不適用状態を区別して拒否する | new / edge | solver unit / integration | actor名は同一視、内部符号化非公開 |
 | todo | 増分列挙が決定的な合法Stateを一層ずつ返し、`1+1`から`3+1`を通常testで再現する | new / regression | solver integration | 件数`8, 148, 3382` |
 | todo | 独立Burnside計数が生の4件数と勝利配置188を再現する | new / regression | solver integration | 製品正規化・列挙と独立 |
@@ -111,6 +111,7 @@ Tidy decision:
 | `cargo test -p quartors-solver --offline` | passed | Cargo.lock更新後、lib/doc test 0件でcrate skeleton成功 |
 | `cargo test -p quartors-solver --test board_automorphism --locked` | red / passed | redは公開型と定数の未定義。greenは32全単射、勝利線保存、群演算、D4包含の3件成功 |
 | `cargo clippy -p quartors-solver --all-targets --all-features --locked -- -D warnings` | passed | BoardAutomorphism追加時点でwarningなし |
+| `cargo test -p quartors-solver --lib piece_automorphism --locked` | red / passed | redは内部型と定数の未定義。greenは384全単射と全1820駒集合のQuarto保存2件成功 |
 | `cargo test -p quartors-solver --all-targets --locked` | not run | 通常の群、正規化、`3+1`までの代表数 |
 | `cargo test -p quartors-solver --release --test representative_counts --locked full_representative_counts_through_four -- --ignored --nocapture` | not run | `4+1 = 91558`と所要時間 |
 | `cargo fmt --all -- --check` | not run | workspace整形 |
