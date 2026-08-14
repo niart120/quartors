@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 import tomllib
 from pathlib import Path
 
@@ -18,6 +19,26 @@ def test_release_metadata_versions_are_aligned() -> None:
 
     assert pyproject["project"]["version"] == workspace["workspace"]["package"]["version"]
     assert binding["package"]["version"]["workspace"] is True
+
+
+def test_all_workspace_packages_are_covered_by_the_version_guard() -> None:
+    """Keep new Rust workspace packages inside the release version check."""
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+    members = workspace["workspace"]["members"]
+    assert "crates/quartors-solver" in members
+
+    packages = {
+        tomllib.loads((ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))["package"]["name"]
+        for member in members
+    }
+    guard = runpy.run_path(str(ROOT / "scripts" / "check_release_version.py"))
+    assert guard["QUARTORS_PACKAGES"] == packages
+
+    solver = tomllib.loads(
+        (ROOT / "crates" / "quartors-solver" / "Cargo.toml").read_text(encoding="utf-8")
+    )["package"]
+    assert solver["version"]["workspace"] is True
+    assert solver["publish"] is False
 
 
 def test_release_artifact_inputs_exist() -> None:

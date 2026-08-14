@@ -2,6 +2,8 @@
 
 `quartors` は、Quarto のゲーム処理、探索、自己対戦、評価対局、学習データ処理を Rust で実装し、PyO3 を介して Python から利用するためのライブラリです。
 
+Rust workspaceには、勝利線を保存する盤面自己同型、actor相対正規化、代表状態列挙を提供する`quartors-solver`も含まれます。このcrateは弱解決解析用のRust APIであり、Pythonパッケージには公開しません。
+
 公開済みの Python パッケージと配布 workflow を収録しています。公開 API と初期リリースの完了条件は [`spec/initial/roadmap.md`](spec/initial/roadmap.md)、実際の TestPyPI/PyPI 公開操作は [公開手順](spec/publishing.md) を参照してください。
 
 ゲーム状態、探索、自己対戦、評価対局、versioned dataset は、Python の top-level API から利用できます。release matrix は Python 3.13/3.14 と Linux、macOS、Windows を対象とします。wheel-only consumer acceptance、sdist 再 build、型情報、CycloneDX SBOM、format v2 fixture の検証を release workflow で行います。

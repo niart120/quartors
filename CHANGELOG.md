@@ -2,6 +2,13 @@
 
 この文書には `quartors` の利用者から観測できる変更を記録する。
 
+## Unreleased
+
+- Rust専用の`quartors-solver` crateに、勝利線を保存する32個の盤面自己同型、actor相対の状態正規化、代表状態の増分列挙を追加する。
+- `1+1`から`4+1`の代表数を到達可能状態の列挙と独立なBurnside計数で検証する。
+
+Python公開APIとAction、Observation、State、Datasetの各符号化版は変更しない。
+
 ## 0.2.0 - 2026-08-07
 
 - `GiveOnly`、`PlaceOnly`、`PlaceAndGive` の3種類からなる公開 `Action` 値型を追加し、状態遷移、探索、自己対戦、Arenaを複合Action単位へ変更した。

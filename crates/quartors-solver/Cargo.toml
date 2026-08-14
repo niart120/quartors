@@ -1,0 +1,16 @@
+[package]
+name = "quartors-solver"
+description = "Board automorphisms, canonical positions, and solver foundations for quartors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+quartors-core.workspace = true
+
+[lints]
+workspace = true

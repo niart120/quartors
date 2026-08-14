@@ -657,6 +657,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quartors-solver"
+version = "0.2.0"
+dependencies = [
+ "quartors-core",
+]
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

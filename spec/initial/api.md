@@ -1,7 +1,7 @@
 # `quartors` API 仕様
 
 - 文書状態: Version 2
-- 対象リリース: `quartors 0.2.0`
+- 対象リリース: `quartors 0.2.0` とM8後のRust拡張
 - 主契約: Python 公開 API
 - 補助契約: Rust ワークスペース内 API
 
@@ -541,7 +541,76 @@ impl State {
 
 `State: Clone + Copy + Eq + Hash + Send + Sync`、size 32 byte以下、core hot pathのheap allocationなしを維持する。
 
-### 14.2 `quartors-search`
+### 14.2 `quartors-solver`
+
+`quartors-solver`はPythonへ再公開しないRust専用の補助契約である。
+
+```rust
+pub const BOARD_AUTOMORPHISM_COUNT: usize = 32;
+
+pub struct BoardAutomorphism(/* private */);
+
+impl BoardAutomorphism {
+    pub const ALL: [Self; BOARD_AUTOMORPHISM_COUNT];
+    pub const IDENTITY: Self;
+    pub fn transform_position(self, position: Position) -> Position;
+    pub fn inverse(self) -> Self;
+    pub fn compose(self, rhs: Self) -> Self;
+}
+
+pub struct CanonicalPositionKey(/* private */);
+
+impl TryFrom<&State> for CanonicalPositionKey {
+    type Error = CanonicalPositionError;
+}
+
+#[non_exhaustive]
+pub enum CanonicalPositionError {
+    InitialState,
+    TerminalState,
+}
+
+pub struct RepresentativeState(/* private */);
+
+impl RepresentativeState {
+    pub const fn key(&self) -> CanonicalPositionKey;
+    pub const fn state(&self) -> State;
+}
+
+pub struct RepresentativeLayer(/* private */);
+
+impl RepresentativeLayer {
+    pub const fn placement_count(&self) -> u8;
+    pub const fn len(&self) -> usize;
+    pub const fn is_empty(&self) -> bool;
+    pub fn representatives(&self) -> &[RepresentativeState];
+}
+
+pub struct RepresentativeLayers(/* private */);
+
+impl RepresentativeLayers {
+    pub fn through(
+        max_placements: u8,
+    ) -> Result<Self, RepresentativeEnumerationError>;
+}
+
+impl Iterator for RepresentativeLayers {
+    type Item = Result<RepresentativeLayer, RepresentativeEnumerationError>;
+}
+
+#[non_exhaustive]
+pub enum RepresentativeEnumerationError {
+    MaximumPlacementsOutOfRange { requested: u8, maximum: u8 },
+    UnexpectedIllegalAction(IllegalAction),
+    CanonicalPosition(CanonicalPositionError),
+}
+```
+
+`CanonicalPositionKey`は盤面と配置待ち駒を盤面32×駒384の作用で正規化する。actorのP0/P1名はキーへ含めない。初期状態と終局状態は別の`CanonicalPositionError` variantで拒否する。キーの整数表現やbytesは公開せず、永続互換性を持たせない。
+
+`RepresentativeLayers::through(max_placements)`は`0..=15`を受理し、`0+1`から指定配置数までを一層ずつ返す。各層はキー順で、各要素がキーと合法遷移で到達した証人`State`を提供する。代表数と性能の保証範囲は`0..=4`とする。
+
+### 14.3 `quartors-search`
 
 ```rust
 pub struct Evaluation {
@@ -552,6 +621,6 @@ pub struct Evaluation {
 
 `BatchEvaluator` と外部探索状態機械はPythonを参照しない。
 
-### 14.3 crate境界
+### 14.4 crate境界
 
-`quartors-core`、`search`、`selfplay`、`arena`、`data` にPyO3、NumPy、Python例外を導入しない。`quartors-python` だけがそれらを変換する。
+`quartors-core`、`solver`、`search`、`selfplay`、`arena`、`data` にPyO3、NumPy、Python例外を導入しない。`quartors-python` だけがそれらを変換する。`quartors-python`は`quartors-solver`へ依存せず、solver APIをPythonへ公開しない。
